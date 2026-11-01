@@ -1,4 +1,4 @@
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.1"
 [Setup]
 AppId={{0566E2AB-CC22-4BD3-BB98-DA1DD87F4C70}
 AppName=LANES

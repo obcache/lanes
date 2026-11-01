@@ -1,5 +1,5 @@
 import { makeCharts } from "./analysis";
-import type { Track } from "../shared/model";
+import { MetadataSchema, type Track } from "../shared/model";
 export const demoTracks: Track[] = [
   ["glass", "Glass Current", 120, 60],
   ["after", "After Hours", 140, 92],
@@ -8,6 +8,11 @@ export const demoTracks: Track[] = [
   id: `demo-${id}`,
   title: String(title),
   artist: "LANES Studio",
+  metadata: MetadataSchema.parse({
+    album: "LANES Practice",
+    year: 2026,
+    sampleRate: 22050,
+  }),
   bpm: Number(bpm),
   duration: Number(duration),
   art,
@@ -20,6 +25,7 @@ export const demoTracks: Track[] = [
         time: 2 + (i * 60) / Number(bpm),
         strength: 1 + (i % 4 === 0 ? 1 : 0),
         band: i % 5,
+        ...(i % 8 === 0 ? { duration: 90 / Number(bpm) } : {}),
       }),
     ),
   ),
@@ -44,7 +50,15 @@ export function synthesize(track: Track, ctx: BaseAudioContext) {
     const tone = Math.sin(2 * Math.PI * freq * t) * Math.exp(-phase * 6) * 0.15;
     const hat =
       Math.sin(t * 18000) * Math.sin(t * 23971) * Math.exp(-phase * 80) * 0.08;
-    out[i] = (kick + tone + hat) * Math.min(1, (track.duration - t) / 2);
+    const sustainPhase = (t - 2) % (8 * beat);
+    const sustain =
+      sustainPhase < beat * 1.5
+        ? Math.sin(2 * Math.PI * 392 * t) *
+          0.1 *
+          Math.min(1, sustainPhase * 100, (beat * 1.5 - sustainPhase) * 50)
+        : 0;
+    out[i] =
+      (kick + tone + hat + sustain) * Math.min(1, (track.duration - t) / 2);
   }
   return buffer;
 }

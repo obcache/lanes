@@ -20,6 +20,15 @@ $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec(
     "CREATE TABLE users(id TEXT PRIMARY KEY,issuer TEXT,subject TEXT,display_name TEXT,role TEXT,background_asset TEXT,lane_asset TEXT,created_at INTEGER);CREATE TABLE api_tokens(token_hash TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);CREATE TABLE login_tickets(code_hash TEXT PRIMARY KEY,user_id TEXT,challenge TEXT,expires_at INTEGER);CREATE TABLE charts(track_hash TEXT,track_id TEXT,title TEXT,artist TEXT,duration REAL,difficulty TEXT,chart_hash TEXT PRIMARY KEY,note_count INTEGER,chart_json TEXT);CREATE TABLE runs(id TEXT PRIMARY KEY,user_id TEXT,chart_hash TEXT,track_id TEXT,difficulty TEXT,total INTEGER,perfect INTEGER,good INTEGER,miss INTEGER,max_combo INTEGER,score INTEGER,accuracy REAL,submitted_at INTEGER);",
 );
+$db->exec(
+    "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP);INSERT INTO schema_migrations(version) VALUES(1)",
+);
+$db->exec(
+    file_get_contents($root . "/server/database/migrations/002_theme.sql"),
+);
+$db->exec(
+    file_get_contents($root . "/server/database/migrations/003_avatar.sql"),
+);
 $token = bin2hex(random_bytes(32));
 $otherToken = bin2hex(random_bytes(32));
 $db->prepare(
@@ -137,6 +146,12 @@ try {
             break;
         }
     }
+    test(
+        (int) $db
+            ->query("SELECT MAX(version) FROM schema_migrations")
+            ->fetchColumn() === 3,
+        "migrations 002 and 003 on schema-1 fixture",
+    );
     test(req("/health")[0] === 200, "health route");
     test(req("/profile")[0] === 401, "authentication required");
     test(
@@ -163,6 +178,8 @@ try {
                 "schemaVersion" => 1,
                 "displayName" => "Updated Player",
                 "background" => $uri,
+                "theme" => $uri,
+                "avatar" => $uri,
                 "laneSkin" => $uri,
             ],
             $token,
@@ -172,8 +189,59 @@ try {
     $profile = req("/profile", "GET", null, $token)[1]["profile"];
     test(
         $profile["displayName"] === "Updated Player" &&
-            str_starts_with($profile["background"], "data:image/png;base64,"),
+            str_starts_with($profile["background"], "data:image/png;base64,") &&
+            str_starts_with($profile["theme"], "data:image/png;base64,") &&
+            str_starts_with($profile["avatar"], "data:image/png;base64,"),
         "uploaded appearance round trip",
+    );
+    req(
+        "/profile",
+        "PUT",
+        [
+            "schemaVersion" => 1,
+            "displayName" => "Older client",
+            "background" => "",
+            "laneSkin" => "",
+        ],
+        $token,
+    );
+    test(
+        req("/profile", "GET", null, $token)[1]["profile"]["theme"] !== "" &&
+            req("/profile", "GET", null, $token)[1]["profile"]["avatar"] !== "",
+        "older client preserves theme and avatar",
+    );
+    req(
+        "/profile",
+        "PUT",
+        [
+            "schemaVersion" => 1,
+            "displayName" => "Updated Player",
+            "background" => $uri,
+            "laneSkin" => $uri,
+            "theme" => "",
+        ],
+        $token,
+    );
+    test(
+        req("/profile", "GET", null, $token)[1]["profile"]["theme"] === "",
+        "theme reset",
+    );
+    test(
+        req(
+            "/profile",
+            "PUT",
+            [
+                "schemaVersion" => 1,
+                "displayName" => "Updated Player",
+                "background" => $uri,
+                "laneSkin" => $uri,
+                "theme" => "",
+                "avatar" => "",
+            ],
+            $token,
+        )[0] === 200 &&
+            req("/profile", "GET", null, $token)[1]["profile"]["avatar"] === "",
+        "profile picture reset",
     );
     test(
         req(
@@ -190,9 +258,12 @@ try {
         "reject executable artwork",
     );
     $chart = [
-        "version" => 1,
+        "version" => 2,
         "difficulty" => "beginner",
-        "notes" => [["time" => 1, "lane" => 0], ["time" => 2, "lane" => 2]],
+        "notes" => [
+            ["time" => 1, "lane" => 0, "duration" => 0.8],
+            ["time" => 2, "lane" => 2],
+        ],
     ];
     $serialized = json_encode($chart);
     $chartHash = hash("sha256", $serialized);
@@ -332,6 +403,11 @@ try {
         req("/profile", "GET", null, $token)[0] === 401,
         "revoked token rejected",
     );
+    test(
+        req("/profile", "GET", null, $otherToken)[1]["profile"]["avatar"] ===
+            "",
+        "profile pictures stay account scoped",
+    );
     // Verify a closed test database can be backed up and restored without losing score data.
     $db = null;
     copy($tmp . "/test.db", $tmp . "/backup.db");
@@ -340,6 +416,27 @@ try {
         (int) $restored->query("SELECT COUNT(*) FROM runs")->fetchColumn() ===
             2,
         "backup restore fixture",
+    );
+    $restored->exec(
+        file_get_contents($root . "/server/database/rollback/003_avatar.sql"),
+    );
+    test(
+        (int) $restored
+            ->query("SELECT MAX(version) FROM schema_migrations")
+            ->fetchColumn() === 2,
+        "avatar rollback migration record",
+    );
+    $restored->exec(
+        file_get_contents($root . "/server/database/rollback/002_theme.sql"),
+    );
+    test(
+        (int) $restored
+            ->query("SELECT MAX(version) FROM schema_migrations")
+            ->fetchColumn() === 1 &&
+            (int) $restored
+                ->query("SELECT COUNT(*) FROM runs")
+                ->fetchColumn() === 2,
+        "theme rollback preserves scores in restored fixture",
     );
     $restored = null;
     echo "HTTP integration passed. Production MySQL and real identity-provider login still require deployment verification.\n";

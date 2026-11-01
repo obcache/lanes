@@ -52,3 +52,42 @@ and text state were also inspected. Temporary QA outputs are not shipped.
 Physical MIDI, human musical-quality judgement, actual organization OIDC, production
 MySQL and Apache configuration remain external acceptance items. No online data was
 invented to fill an offline screen.
+
+## Hold and customization follow-up
+
+User-requested changes intentionally extend the reference: the full application can
+now use a profile background, theme artwork replaces the banner/covers independently,
+and the highway tilts as local lane length exceeds 100%. Code-native long-note
+bodies/tails share the projected road and pointer geometry. No new generated art
+was needed. Reviewed color-coded upload fixtures at 1440×950 and 390×844; controls
+remain readable and the profile page scrolls to all three uploads without overflow.
+An initial projected-texture strip implementation produced visible alpha seams;
+cached device-pixel rows corrected them, confirmed in the final game screenshot.
+
+`npm run test:game` proves the new controls and game transitions. The installed
+web-game client also produced inspected `lanes-holds-client/shot-0.png` and text
+state in OS temp. Further evidence: `lanes-custom-{library,profile,mobile,settings,game}.png`
+and packaged `lanes-desktop-hold.png`. Artwork fixture colors distinguish the app
+background (blue), lane skin (magenta) and theme (orange); they are QA inputs only.
+
+## Metadata and profile follow-up — 2026-11-01
+
+Reproduced the reported theme failure using a 900×650 noise PNG (1.76 MB, data URL
+2.35 million characters): the old root CSS variable computed to empty and the
+banner used bundled art. Short object URLs now render that image in banner/covers
+and profile preview across reload. This corrects the previous small-fixture gap.
+Pixel samples from a five-stripe image verify that previews actually project the
+texture into its lane boundaries near the horizon, sharing gameplay's renderer.
+
+Reviewed library rows at 1440×950 and 390×844 with album/year/track, format details
+and the selected chart's personal best. Album covers take precedence over themed
+fallbacks. The metadata editor expands within the library and scrolls to its
+remaining fields/buttons; no modal was added. Profile and sidebar use the same
+uploaded avatar. Intentional additions preserve the original high-contrast visual
+language. No new production art was required; synthetic colors/noise are QA inputs.
+
+`test:metadata` exercises import/edit/art browse/tag re-read/cancel, score scoping,
+large images/reload, malformed-theme fallback, game cover, avatar/reset and mobile
+fit, asserting no console/framework errors. Packaged tests verify worker chunks,
+large-theme decoding and actual JSON persistence under native CSP. Evidence files
+are listed in the testing guide and were inspected with view_image.

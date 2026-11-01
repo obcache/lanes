@@ -2,6 +2,7 @@ import {
   schemas,
   defaults,
   fallbackProfile,
+  MetadataSchema,
   type StoreName,
   type Track,
   type Settings,
@@ -10,6 +11,7 @@ import {
   type Run,
 } from "../shared/model";
 import { demoTracks } from "./demo";
+import { readAudioMetadata } from "./metadata";
 const initial = {
   settings: defaults,
   library: { schemaVersion: 1, tracks: demoTracks },
@@ -123,6 +125,7 @@ export async function importMusic(
   if (file.size > 100 * 1024 * 1024)
     throw Error("Choose an audio file smaller than 100 MB.");
   onStage(`Decoding ${file.name}…`);
+  const metadataTask = readAudioMetadata(file).catch(() => null);
   const bytes = await file.arrayBuffer(),
     id = await hash(bytes),
     ctx = new AudioContext();
@@ -179,10 +182,21 @@ export async function importMusic(
       "No clear musical transients were detected. Try another recording.",
     );
   await saveAudio(id, bytes);
+  const tags = await metadataTask;
   return {
     id,
-    title: file.name.replace(/\.[^.]+$/, ""),
-    artist: "Your import",
+    title:
+      tags?.title ||
+      file.name
+        .replace(/\.[^.]+$/, "")
+        .trim()
+        .slice(0, 200) ||
+      "Untitled track",
+    artist: tags?.artist || "",
+    metadata: {
+      ...(tags?.metadata || MetadataSchema.parse({})),
+      duration: tags?.metadata.duration ?? decoded.duration,
+    },
     duration: decoded.duration,
     bpm: result.bpm,
     favorite: false,

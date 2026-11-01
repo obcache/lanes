@@ -15,6 +15,8 @@ npm run deploy:check
 
 `build` runs both TypeScript checks, builds the Vite renderer under `dist/renderer/`, bundles Electron main/preload code under `build/electron/`, creates PNG/ICO icons from `public/icon.svg`, and copies a clean PHP artifact to `dist/server/`. Fonts and aurora artwork are local assets. The build never copies live configuration, local media, user JSON, or repository docs into the server artifact. `build/` is intermediate, not distributable.
 
+The music-metadata parser runs in an ES-module worker with local lazy parser chunks. Ship the whole assets directory for both desktop and browser portal; copying only index.js/worker.js would break format-specific tag extraction. No remote parser script or Node runtime is required on the PHP host.
+
 `package` stages only the renderer and bundled Electron code, then produces `dist/LANES-win32-x64/` with `@electron/packager`. Native Node integration is disabled in the renderer; the app uses the `lanes://app` protocol and a sandboxed preload. The launcher removes an inherited `ELECTRON_RUN_AS_NODE` variable so `npm run desktop` works inside developer tools as well as ordinary shells.
 
 `package:installer` compiles `installer/lanes.iss` with Inno Setup 6. It checks `ISCC_PATH` and the standard installation directories. The generated per-user installer is under `dist/installer/`. Builds are unsigned; no signing credentials are supplied. Compiler licensing must permit the intended distribution.

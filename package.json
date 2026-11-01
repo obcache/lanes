@@ -1,6 +1,6 @@
 {
   "name": "lanes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "highly customizable lane-based rhythm game",
   "main": "build/electron/main.cjs",
@@ -31,15 +31,18 @@
     "commit:minor": "node tools/project-mgmt/commit-release.js minor",
     "commit:major": "node tools/project-mgmt/commit-release.js major",
     "test:desktop": "node tests/desktop.cjs",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"tests/*.{ts,cjs}\" \"tools/build/**/*.cjs\" \"tools/project-mgmt/version*.js\" package.json tsconfig*.json vite.config.mts",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"tests/**/*.{ts,cjs}\" \"tools/build/**/*.cjs\" \"tools/project-mgmt/version*.js\" package.json tsconfig*.json vite.config.mts",
     "scaffold:check": "node tools/build/scaffold-check.cjs",
-    "test:midi": "node tests/midi-recovery.cjs"
+    "test:midi": "node tests/midi-recovery.cjs",
+    "test:game": "node tests/game-customization.cjs",
+    "test:metadata": "node tests/metadata-workflow.cjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource-variable/manrope": "^5.3.0",
     "fft.js": "^4.0.4",
     "lucide-react": "^0.468.0",
+    "music-metadata": "^12.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.1.0"

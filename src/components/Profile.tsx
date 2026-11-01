@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import {
   Upload,
-  UserRound,
   LogIn,
   CloudUpload,
   LogOut,
@@ -9,8 +8,10 @@ import {
   PanelsTopLeft,
 } from "lucide-react";
 import type { Profile as ProfileType, Settings, Run } from "../shared/model";
+import { ProfileSchema } from "../shared/model";
 import { api } from "../core/storage";
-import { Heading, LanePreview } from "./ui";
+import { readImage } from "../core/images";
+import { Heading, LanePreview, PlayerAvatar } from "./ui";
 export default function Profile({
   profile,
   settings,
@@ -28,37 +29,16 @@ export default function Profile({
     [online, setOnline] = useState(false),
     [busy, setBusy] = useState(false),
     backgroundInput = useRef<HTMLInputElement>(null),
-    laneInput = useRef<HTMLInputElement>(null);
+    laneInput = useRef<HTMLInputElement>(null),
+    themeInput = useRef<HTMLInputElement>(null),
+    avatarInput = useRef<HTMLInputElement>(null);
   async function upload(
     file: File | undefined,
-    kind: "background" | "laneSkin",
+    kind: "background" | "laneSkin" | "theme" | "avatar",
   ) {
     if (!file) return;
-    if (
-      file.size > 5 * 1024 * 1024 ||
-      !["image/png", "image/jpeg", "image/webp"].includes(file.type)
-    ) {
-      notify("Choose a PNG, JPEG, or WebP image smaller than 5 MB.");
-      return;
-    }
     try {
-      const bitmap = await createImageBitmap(file);
-      if (
-        bitmap.width > 4096 ||
-        bitmap.height > 4096 ||
-        bitmap.width < 16 ||
-        bitmap.height < 16
-      ) {
-        bitmap.close();
-        throw Error("Choose an image between 16 and 4096 pixels per side.");
-      }
-      bitmap.close();
-      const reader = new FileReader();
-      const data = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(Error("Image could not be read."));
-        reader.readAsDataURL(file);
-      });
+      const data = await readImage(file, kind === "avatar");
       onChange({ [kind]: data });
       notify(
         "Appearance saved locally. Sync your profile to upload it to the server.",
@@ -71,7 +51,7 @@ export default function Profile({
     const data = await api(settings.apiUrl, "/profile");
     setOnline(true);
     if (data.profile) {
-      const p = { ...data.profile, schemaVersion: 1 };
+      const p = ProfileSchema.parse({ ...data.profile, schemaVersion: 1 });
       onChange(p);
       setName(p.displayName);
     }
@@ -109,9 +89,7 @@ export default function Profile({
         }
       />
       <section className="profile-identity">
-        <div className="avatar">
-          <UserRound size={34} />
-        </div>
+        <PlayerAvatar name={profile.displayName} image={profile.avatar} />
         <div>
           <h2>{profile.displayName}</h2>
           <p>
@@ -120,12 +98,39 @@ export default function Profile({
               : "Playing locally · connect to sync your profile"}
           </p>
         </div>
+        <div className="profile-picture-actions">
+          <button
+            className="secondary"
+            onClick={() => avatarInput.current?.click()}
+          >
+            <Upload size={15} /> Upload picture
+          </button>
+          {profile.avatar ? (
+            <button
+              className="text-button"
+              onClick={() => onChange({ avatar: "" })}
+            >
+              Remove picture
+            </button>
+          ) : null}
+          <input
+            hidden
+            ref={avatarInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label="Upload profile picture"
+            onChange={(e) => {
+              void upload(e.target.files?.[0], "avatar");
+              e.target.value = "";
+            }}
+          />
+        </div>
       </section>
       <form
         className="settings-section inline-form"
         onSubmit={(e) => {
           e.preventDefault();
-          onChange({ ...profile, displayName: name.trim() || "Local player" });
+          onChange({ displayName: name.trim() || "Local player" });
           notify("Display name saved.");
         }}
       >
@@ -146,8 +151,8 @@ export default function Profile({
           <div>
             <h2>Your stage, your style.</h2>
             <p>
-              Upload a background and a lane texture. Your notes stay clear
-              above your artwork.
+              Customize the full application background, lane texture, and
+              library theme separately.
             </p>
           </div>
         </div>
@@ -165,7 +170,7 @@ export default function Profile({
             </div>
             <div className="section-heading">
               <div>
-                <h3>Game background</h3>
+                <h3>Application background</h3>
                 <small>PNG, JPEG, WebP · up to 5 MB</small>
               </div>
               <button
@@ -178,7 +183,7 @@ export default function Profile({
             {profile.background ? (
               <button
                 className="text-button"
-                onClick={() => onChange({ ...profile, background: "" })}
+                onClick={() => onChange({ background: "" })}
               >
                 Use default
               </button>
@@ -201,6 +206,7 @@ export default function Profile({
                 difficulty={settings.difficulty}
                 keys={settings.keybinds}
                 skin={profile.laneSkin}
+                laneLength={settings.laneLength}
               />
             </div>
             <div className="section-heading">
@@ -220,7 +226,7 @@ export default function Profile({
             {profile.laneSkin ? (
               <button
                 className="text-button"
-                onClick={() => onChange({ ...profile, laneSkin: "" })}
+                onClick={() => onChange({ laneSkin: "" })}
               >
                 Use default
               </button>
@@ -233,6 +239,42 @@ export default function Profile({
               accept="image/png,image/jpeg,image/webp"
               onChange={(e) => {
                 void upload(e.target.files?.[0], "laneSkin");
+                e.target.value = "";
+              }}
+            />
+          </div>
+          <div className="appearance-item">
+            <div className="background-preview theme-preview">
+              <strong>Your theme.</strong>
+            </div>
+            <div className="section-heading">
+              <div>
+                <h3>Theme artwork</h3>
+                <small>Banner and covers without album art</small>
+              </div>
+              <button
+                className="secondary"
+                onClick={() => themeInput.current?.click()}
+              >
+                <Upload size={15} /> Upload
+              </button>
+            </div>
+            {profile.theme ? (
+              <button
+                className="text-button"
+                onClick={() => onChange({ theme: "" })}
+              >
+                Use default
+              </button>
+            ) : null}
+            <input
+              hidden
+              aria-label="Upload theme"
+              type="file"
+              ref={themeInput}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                void upload(e.target.files?.[0], "theme");
                 e.target.value = "";
               }}
             />

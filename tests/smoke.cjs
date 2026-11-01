@@ -214,6 +214,7 @@ function wav() {
       () =>
         new Promise((resolve) => {
           const hit = new Set(),
+            releases = new Map(),
             settings = JSON.parse(localStorage.getItem("lanes.settings"));
           function frame() {
             if (!window.render_game_to_text) {
@@ -225,6 +226,17 @@ function wav() {
               resolve();
               return;
             }
+            for (const [key, release] of releases) {
+              if (state.time >= release.time) {
+                window.dispatchEvent(
+                  new KeyboardEvent("keyup", {
+                    code: release.code,
+                    bubbles: true,
+                  }),
+                );
+                releases.delete(key);
+              }
+            }
             for (const note of state.notes) {
               const key = `${note.time}:${note.lane}`;
               if (
@@ -232,6 +244,13 @@ function wav() {
                 state.time >= note.time + settings.offsetMs / 1000
               ) {
                 hit.add(key);
+                releases.set(key, {
+                  time:
+                    note.time +
+                    (note.duration || 0.04) +
+                    settings.offsetMs / 1000,
+                  code: settings.keybinds[note.lane],
+                });
                 window.dispatchEvent(
                   new KeyboardEvent("keydown", {
                     code: settings.keybinds[note.lane],

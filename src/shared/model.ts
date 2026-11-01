@@ -10,29 +10,53 @@ export const laneCounts: Record<Difficulty, number> = {
 export const NoteSchema = z.object({
   time: z.number().min(0).max(3600),
   lane: z.number().int().min(0).max(4),
+  duration: z.number().min(0.15).max(10).optional(),
 });
 export type Note = z.infer<typeof NoteSchema>;
 export const ChartSchema = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     difficulty: z.enum(difficulties),
     notes: z.array(NoteSchema).max(50000),
   })
-  .refine(
-    (c) =>
-      c.notes.every(
-        (n, i) =>
-          n.lane < laneCounts[c.difficulty] &&
-          (i === 0 || n.time >= c.notes[i - 1].time),
-      ),
-    "Invalid lane or unsorted notes",
-  );
+  .refine((c) => {
+    const ends = [-1, -1, -1, -1, -1];
+    return c.notes.every(
+      (n, i) =>
+        n.lane < laneCounts[c.difficulty] &&
+        (i === 0 || n.time >= c.notes[i - 1].time) &&
+        (c.version === 2 || n.duration === undefined) &&
+        n.time > ends[n.lane] &&
+        ((ends[n.lane] = n.time + (n.duration || 0)), true),
+    );
+  }, "Invalid lane or unsorted notes");
 export type Chart = z.infer<typeof ChartSchema>;
+export const MetadataSchema = z.object({
+  album: z.string().max(200).default(""),
+  trackNumber: z
+    .string()
+    .max(20)
+    .regex(/^(?:\d{1,4}(?:\/\d{1,4})?)?$/)
+    .default(""),
+  year: z.number().int().min(1000).max(9999).nullable().default(null),
+  duration: z.number().positive().max(86400).nullable().default(null),
+  sampleRate: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000)
+    .nullable()
+    .default(null),
+  bitrate: z.number().positive().max(100_000_000).nullable().default(null),
+  albumArt: z.string().max(1_000_000).default(""),
+});
+export type TrackMetadata = z.infer<typeof MetadataSchema>;
 export const TrackSchema = z
   .object({
     id: z.string().regex(/^(demo-[a-z]+|[a-f0-9]{64})$/),
     title: z.string().min(1).max(200),
     artist: z.string().max(200),
+    metadata: MetadataSchema.default(() => MetadataSchema.parse({})),
     duration: z.number().positive().max(1800),
     bpm: z.number().min(0).max(300),
     favorite: z.boolean(),
@@ -50,7 +74,9 @@ export const TrackSchema = z
       difficulties.every(
         (d) =>
           track.charts[d].difficulty === d &&
-          track.charts[d].notes.every((n) => n.time <= track.duration),
+          track.charts[d].notes.every(
+            (n) => n.time + (n.duration || 0) <= track.duration,
+          ),
       ),
     "Chart difficulty or duration mismatch",
   );
@@ -60,6 +86,7 @@ export const SettingsSchema = z.object({
   offsetMs: z.number().min(-250).max(250),
   volume: z.number().min(0).max(1),
   scrollSpeed: z.number().min(1).max(6),
+  laneLength: z.number().min(0.6).max(3).default(1),
   keybinds: z
     .array(
       z
@@ -107,6 +134,7 @@ export const defaults: Settings = {
   offsetMs: 0,
   volume: 0.65,
   scrollSpeed: 3,
+  laneLength: 1,
   keybinds: ["KeyD", "KeyF", "KeyJ", "KeyK", "KeyL"],
   midiNotes: [60, 62, 64, 65, 67],
   midiChannel: "all",
@@ -139,6 +167,8 @@ export const ProfileSchema = z.object({
   displayName: z.string().min(1).max(60),
   background: z.string().max(8_000_000),
   laneSkin: z.string().max(8_000_000),
+  theme: z.string().max(8_000_000).default(""),
+  avatar: z.string().max(8_000_000).default(""),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 export const RunSchema = z.object({
@@ -173,6 +203,8 @@ export const fallbackProfile: Profile = {
   displayName: "Local player",
   background: "",
   laneSkin: "",
+  theme: "",
+  avatar: "",
 };
 export interface DesktopBridge {
   read: (name: StoreName) => Promise<unknown>;

@@ -58,9 +58,9 @@ function jsonBody(): array
         "Use application/json.",
         415,
     );
-    $body = file_get_contents("php://input", false, null, 0, 16_000_001);
+    $body = file_get_contents("php://input", false, null, 0, 30_000_001);
     requireThat(
-        is_string($body) && strlen($body) <= 16_000_000,
+        is_string($body) && strlen($body) <= 30_000_000,
         "Request exceeds 16 MB.",
         413,
     );
@@ -189,9 +189,16 @@ function profileOutput(array $user, array $config): array
         "displayName" => $user["display_name"],
         "background" => "",
         "laneSkin" => "",
+        "theme" => "",
+        "avatar" => "",
     ];
     foreach (
-        ["background" => "background_asset", "laneSkin" => "lane_asset"]
+        [
+            "background" => "background_asset",
+            "laneSkin" => "lane_asset",
+            "theme" => "theme_asset",
+            "avatar" => "avatar_asset",
+        ]
         as $key => $field
     ) {
         $id = $user[$field] ?? "";

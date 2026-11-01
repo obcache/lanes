@@ -5,6 +5,7 @@ let connectionError: unknown = null;
 let revision = 0;
 const listeners = new Set<(data: Uint8Array, device: string) => void>();
 const changes = new Set<() => void>();
+const disconnects = new Set<(device: string) => void>();
 function changed() {
   for (const fn of changes) fn();
 }
@@ -61,7 +62,11 @@ export async function connectMidi() {
     }
     access = connected;
     connectionError = null;
-    access.onstatechange = attach;
+    access.onstatechange = (event) => {
+      if (event.port?.type === "input" && event.port.state === "disconnected")
+        for (const fn of disconnects) fn(event.port.id);
+      attach();
+    };
     attach();
     return access;
   } catch (error) {
@@ -80,6 +85,7 @@ export function disconnectMidi() {
   if (access) {
     access.onstatechange = null;
     for (const input of access.inputs.values()) {
+      for (const fn of disconnects) fn(input.id);
       input.onmidimessage = null;
       void input.close().catch(() => {});
     }
@@ -91,6 +97,12 @@ export function onMidi(fn: (data: Uint8Array, device: string) => void) {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
+  };
+}
+export function onMidiDisconnect(fn: (device: string) => void) {
+  disconnects.add(fn);
+  return () => {
+    disconnects.delete(fn);
   };
 }
 export function useMidiDevices() {

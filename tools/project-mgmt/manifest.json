@@ -38,7 +38,7 @@
   },
   "foundationPath": "docs/PROJECT_FOUNDATION.md",
   "artifactBoundary": "dist/",
-  "migrationPolicy": "MySQL migration 001 is applied explicitly by an operator; production backup/restore must be verified separately from test fixtures.",
+  "migrationPolicy": "Apply MySQL migrations 001, 002, 003 explicitly in order on fresh databases; only unapplied versions on existing databases. Production backup/restore is verified separately from SQLite fixtures.",
   "layout": {
     "docs": [
       "AGENTS.md",
@@ -254,7 +254,25 @@
       "electron/midi-permission.ts",
       "src/components/MidiAccess.tsx",
       "tests/midi-permission.test.ts",
-      "tests/midi-recovery.cjs"
+      "tests/midi-recovery.cjs",
+      "src/core/rhythm-engine.ts",
+      "src/core/highway.ts",
+      "server/database/migrations/002_theme.sql",
+      "server/database/rollback/002_theme.sql",
+      "tests/holds.test.ts",
+      "tests/game-customization.cjs",
+      "src/core/images.ts",
+      "src/core/metadata-parser.ts",
+      "src/core/metadata.ts",
+      "src/core/metadata.worker.ts",
+      "src/core/texture.ts",
+      "src/core/personal-bests.ts",
+      "src/components/TrackEditor.tsx",
+      "server/database/migrations/003_avatar.sql",
+      "server/database/rollback/003_avatar.sql",
+      "tests/metadata.test.ts",
+      "tests/metadata-workflow.cjs",
+      "tests/fixtures/audio.cjs"
     ],
     "commands": [
       "dev",
@@ -272,7 +290,9 @@
       "deploy:check",
       "scaffold:check",
       "handoff",
-      "test:midi"
+      "test:midi",
+      "test:game",
+      "test:metadata"
     ],
     "versionTargets": [
       "package.json",
@@ -281,13 +301,7 @@
       "server/composer.json",
       "installer/lanes.iss"
     ],
-    "localJson": [
-      "settings",
-      "library",
-      "playlists",
-      "profile",
-      "runs"
-    ],
+    "localJson": ["settings", "library", "playlists", "profile", "runs"],
     "externalAcceptance": [
       "Real organization OIDC",
       "Production MySQL/Apache deployment and restore",

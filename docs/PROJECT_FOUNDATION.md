@@ -72,6 +72,18 @@ maps (3/4/5/5 lanes), ordered playlists, keyboard/MIDI input, metronome calibrat
 and profile artwork. The primary surface is the music library with a playable
 lane preview; settings/profile workflows use inline sections and forms.
 
+Gameplay supports taps and sustained holds. Lane length is a local 60–300% setting;
+lengths above screen height use perspective with a full-width lower edge. Profile
+artwork has three independent slots: full-application background, highway texture,
+and theme artwork for the library banner and track covers. New maps use chart
+format 2; existing format-1 maps remain playable until explicitly upgraded.
+
+Imported song tags/technical metadata and resized album covers belong to the local
+library, with an in-app editor. Library rows show personal bests for this device's
+current chart/difficulty. Profile pictures replace account initials and can sync
+with the other profile assets. Full-resolution theme images use transient object
+URLs in CSS; previews and gameplay share projected lane-texture geometry.
+
 The shared MySQL/MariaDB storage selection applies to organization identities,
 uploaded-profile asset references, submitted chart metadata, runs and statistics.
 Library membership, playlists, calibration, MIDI/keyboard settings, workspace state,

@@ -7,17 +7,14 @@ import {
   type Profile,
   type Run,
 } from "../shared/model";
-import {
-  findHit,
-  summarize,
-  WINDOWS,
-  midiLane,
-  type Judgement,
-} from "../core/judgement";
+import { summarize } from "../core/judgement";
+import { RhythmEngine, midiAction } from "../core/rhythm-engine";
+import { highway } from "../core/highway";
+import { projectLaneTexture } from "../core/texture";
 import { getAudio, hash } from "../core/storage";
 import { synthesize } from "../core/demo";
-import { onMidi } from "../core/midi";
-import { colors, formatTime, keyLabel } from "./ui";
+import { onMidi, onMidiDisconnect } from "../core/midi";
+import { Cover, colors, formatTime, keyLabel } from "./ui";
 type Engine = {
   ctx: AudioContext;
   buffer: AudioBuffer;
@@ -27,10 +24,7 @@ type Engine = {
   position: number;
   paused: boolean;
   finished: boolean;
-  judged: Map<number, Judgement>;
-  combo: number;
-  maxCombo: number;
-  feedback: string;
+  rhythm: RhythmEngine;
   flash: number[];
   virtual: number;
 };
@@ -104,6 +98,7 @@ export default function Game({
         void ctx.resume().then(() => {
           if (canceled) return;
           play(e);
+          e.rhythm.resume(current(e) - settings.offsetMs / 1000);
           setState((s) => ({ ...s, paused: false }));
         });
       } else {
@@ -113,24 +108,16 @@ export default function Game({
         setState((s) => ({ ...s, paused: true }));
       }
     }
-    function hit(lane: number) {
+    function hit(id: string, lane: number) {
       const e = engine.current;
-      if (!e || e.paused || e.finished || lane < 0 || lane >= count) return;
+      if (!e || e.finished || lane < 0 || lane >= count) return;
       e.flash[lane] = ctx.currentTime;
-      const hit = findHit(
-        chart.notes,
-        e.judged,
-        lane,
-        current(e) - settings.offsetMs / 1000,
-      );
-      if (hit) {
-        e.judged.set(hit.index, hit.judgement);
-        e.combo++;
-        e.maxCombo = Math.max(e.maxCombo, e.combo);
-        e.feedback = hit.judgement.toUpperCase();
-      } else {
-        e.feedback = "EARLY / LATE";
-      }
+      e.rhythm.press(id, lane, current(e) - settings.offsetMs / 1000, e.paused);
+    }
+    function release(id: string) {
+      const e = engine.current;
+      if (e && !e.finished)
+        e.rhythm.release(id, current(e) - settings.offsetMs / 1000, e.paused);
     }
     const key = (event: KeyboardEvent) => {
       if (event.repeat) return;
@@ -142,23 +129,65 @@ export default function Game({
       const lane = settings.keybinds.indexOf(event.code);
       if (lane >= 0) {
         event.preventDefault();
-        hit(lane);
+        hit(`key:${event.code}`, lane);
       }
     };
+    const keyUp = (event: KeyboardEvent) => release(`key:${event.code}`);
     const removeMidi = onMidi((data, device) => {
-      if (settings.midiDevice === "all" || device === settings.midiDevice)
-        hit(midiLane(data, settings.midiNotes, settings.midiChannel));
+      if (settings.midiDevice !== "all" && device !== settings.midiDevice)
+        return;
+      const action = midiAction(data, settings.midiNotes, settings.midiChannel);
+      if (action) {
+        const id = `midi:${device}:${action.id}`;
+        if (action.down) hit(id, action.lane);
+        else release(id);
+      }
+      if ((data[0] & 0xf0) === 0xb0 && [120, 123].includes(data[1])) {
+        const e = engine.current;
+        e?.rhythm.releasePrefix(
+          `midi:${device}:${data[0] & 15}:`,
+          current(e) - settings.offsetMs / 1000,
+          e.paused,
+        );
+      }
+    });
+    const removeDisconnect = onMidiDisconnect((device) => {
+      const e = engine.current;
+      if (e)
+        e.rhythm.releasePrefix(
+          `midi:${device}:`,
+          current(e) - settings.offsetMs / 1000,
+          e.paused,
+        );
     });
     const touch = (ev: PointerEvent) => {
       const rect = canvas.current!.getBoundingClientRect();
-      hit(Math.floor(((ev.clientX - rect.left) / rect.width) * 5));
+      canvas.current!.setPointerCapture(ev.pointerId);
+      hit(
+        `pointer:${ev.pointerId}`,
+        highway(rect.width, rect.height, settings.laneLength).laneAt(
+          ev.clientX - rect.left,
+          ev.clientY - rect.top,
+        ),
+      );
+    };
+    const touchEnd = (ev: PointerEvent) => release(`pointer:${ev.pointerId}`);
+    const blur = () => {
+      const e = engine.current;
+      if (!e || e.finished) return;
+      if (!e.paused) pause();
+      e.rhythm.inputs.clear();
     };
     async function finish(e: Engine) {
       if (finishing) return;
       finishing = true;
       e.finished = true;
       e.source?.stop();
-      const totals = summarize(e.judged, chart.notes.length, e.maxCombo);
+      const totals = summarize(
+        e.rhythm.judged,
+        chart.notes.length,
+        e.rhythm.maxCombo,
+      );
       const run: Run = {
         ...totals,
         id: crypto.randomUUID(),
@@ -174,10 +203,10 @@ export default function Game({
         setSync(`Could not save result: ${String(error)}`);
       }
     }
-    const background = new Image(),
-      laneImage = new Image();
-    if (profile.background) background.src = profile.background;
+    const laneImage = new Image();
     if (profile.laneSkin) laneImage.src = profile.laneSkin;
+    let texture: HTMLCanvasElement | null = null,
+      textureKey = "";
     function draw() {
       if (canceled) return;
       const e = engine.current,
@@ -196,61 +225,117 @@ export default function Game({
         w = rect.width,
         h = rect.height;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.fillStyle = "#0e1019";
-      g.fillRect(0, 0, w, h);
-      if (background.complete && background.naturalWidth) {
-        g.globalAlpha = 0.28;
-        g.drawImage(background, 0, 0, w, h);
-        g.globalAlpha = 1;
-      }
-      if (laneImage.complete && laneImage.naturalWidth) {
-        g.globalAlpha = 0.35;
-        g.drawImage(laneImage, 0, 0, w, h);
-        g.globalAlpha = 1;
-      }
+      g.clearRect(0, 0, w, h);
       const time = current(e),
         judgementTime = time - settings.offsetMs / 1000,
-        target = h - 75,
+        road = highway(w, h, settings.laneLength),
         speed = 85 + settings.scrollSpeed * 60,
-        lw = w / 5;
-      for (let i = 0; i < 5; i++) {
-        g.fillStyle =
-          i < count
-            ? ctx.currentTime - e.flash[i] < 0.1
-              ? "#303e2b"
-              : "#ffffff04"
-            : "#05060a99";
-        g.fillRect(i * lw + 3, 0, lw - 6, h);
-        g.strokeStyle = "#ffffff14";
+        { target, depth, point } = road,
+        rhythm = e.rhythm;
+      if (!e.paused && !e.finished) rhythm.advance(judgementTime);
+      function quad(
+        left: number,
+        right: number,
+        near: number,
+        far: number,
+        fill: string,
+      ) {
+        const a = point(left, near),
+          b = point(right, near),
+          c = point(right, far),
+          d = point(left, far);
+        g.fillStyle = fill;
         g.beginPath();
-        g.moveTo(i * lw, 0);
-        g.lineTo(i * lw, h);
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.lineTo(c.x, c.y);
+        g.lineTo(d.x, d.y);
+        g.closePath();
+        g.fill();
+      }
+      quad(0, 5, 0, depth, "#0e1019e8");
+      if (laneImage.complete && laneImage.naturalWidth) {
+        const key = [w, h, dpr, settings.laneLength].join(":");
+        if (textureKey !== key) {
+          texture = projectLaneTexture(
+            laneImage,
+            w,
+            h,
+            settings.laneLength,
+            dpr,
+          );
+          textureKey = key;
+        }
+        g.save();
+        g.globalAlpha = 0.45;
+        g.drawImage(texture!, 0, 0, w, h);
+        g.restore();
+      }
+      for (let i = 0; i < 5; i++) {
+        quad(
+          i + 0.025,
+          i + 0.975,
+          0,
+          depth,
+          i >= count
+            ? "#05060acc"
+            : rhythm.held(i)
+              ? colors[i] + "35"
+              : "#ffffff04",
+        );
+        const near = point(i, 0),
+          far = point(i, depth);
+        g.strokeStyle = "#ffffff24";
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(near.x, near.y);
+        g.lineTo(far.x, far.y);
         g.stroke();
         g.fillStyle = i < count ? colors[i] : "#404252";
         g.font = "600 17px system-ui";
         g.textAlign = "center";
-        g.fillText(keyLabel(settings.keybinds[i]), (i + 0.5) * lw, h - 28);
+        g.fillText(keyLabel(settings.keybinds[i]), ((i + 0.5) * w) / 5, h - 28);
       }
+      // Clip note bodies at the horizon and judgement line.
+      g.save();
+      const farLeft = point(0, depth),
+        farRight = point(5, depth);
+      g.beginPath();
+      g.moveTo(0, target + 24);
+      g.lineTo(w, target + 24);
+      g.lineTo(farRight.x, farRight.y);
+      g.lineTo(farLeft.x, farLeft.y);
+      g.closePath();
+      g.clip();
       for (let i = 0; i < chart.notes.length; i++) {
         const n = chart.notes[i];
-        if (e.judged.has(i)) continue;
-        if (n.time < judgementTime - WINDOWS.good && !e.paused) {
-          e.judged.set(i, "miss");
-          e.combo = 0;
-          e.feedback = "MISS";
-          continue;
+        if (rhythm.judged.has(i)) continue;
+        const active = rhythm.holds.has(i),
+          distance = (n.time - time) * speed,
+          head = active ? 0 : distance,
+          tail = (n.time + (n.duration || 0) - time) * speed;
+        if (head > depth) break;
+        if (tail < -30) continue;
+        if (n.duration) {
+          quad(
+            n.lane + 0.22,
+            n.lane + 0.78,
+            head,
+            Math.min(depth, tail),
+            colors[n.lane] + (active ? "ba" : "65"),
+          );
+          if (tail <= depth)
+            quad(
+              n.lane + 0.13,
+              n.lane + 0.87,
+              tail - 4,
+              tail + 4,
+              colors[n.lane],
+            );
         }
-        const y = target - (n.time - time) * speed;
-        if (y < -20) break;
-        if (y > target + 35) continue;
-        g.fillStyle = colors[n.lane];
-        g.shadowColor = colors[n.lane];
-        g.shadowBlur = 12;
-        g.beginPath();
-        g.roundRect(n.lane * lw + 12, y - 6, lw - 24, 12, 4);
-        g.fill();
-        g.shadowBlur = 0;
+        quad(n.lane + 0.1, n.lane + 0.9, head - 6, head + 6, colors[n.lane]);
       }
+      g.restore();
       g.strokeStyle = "#c7ff5e";
       g.lineWidth = 2;
       g.beginPath();
@@ -261,7 +346,7 @@ export default function Game({
       g.font = "700 18px system-ui";
       g.fillStyle = "#c7ff5e";
       g.fillText(
-        time < 0 ? `READY ${Math.ceil(-time)}` : e.feedback,
+        time < 0 ? `READY ${Math.ceil(-time)}` : e.rhythm.feedback,
         w / 2,
         h * 0.25,
       );
@@ -272,14 +357,22 @@ export default function Game({
         g.font = "600 32px system-ui";
         g.fillText("Paused", w / 2, h / 2);
       }
-      if (time >= track.duration && !e.finished) void finish(e);
+      if (
+        time >= track.duration + Math.max(0, settings.offsetMs / 1000) + 0.11 &&
+        !e.finished
+      )
+        void finish(e);
       if (performance.now() - lastHud > 80) {
-        const s = summarize(e.judged, Math.max(1, e.judged.size), e.maxCombo);
+        const s = summarize(
+          e.rhythm.judged,
+          Math.max(1, e.rhythm.judged.size),
+          e.rhythm.maxCombo,
+        );
         setState((v) => ({
           ...v,
           time,
           score: s.score,
-          combo: e.combo,
+          combo: e.rhythm.combo,
           accuracy: s.accuracy,
         }));
         lastHud = performance.now();
@@ -294,15 +387,20 @@ export default function Game({
           "five lanes left-to-right 0–4; time in seconds; notes descend to bottom judgement line",
         time: e ? current(e) : 0,
         activeLanes: count,
-        combo: e?.combo || 0,
+        combo: e?.rhythm.combo || 0,
         score: e
-          ? summarize(e.judged, chart.notes.length, e.maxCombo).score
+          ? summarize(e.rhythm.judged, chart.notes.length, e.rhythm.maxCombo)
+              .score
           : 0,
+        holds: e ? [...e.rhythm.holds.keys()] : [],
+        judgements: e ? Object.fromEntries(e.rhythm.judged) : {},
+        heldLanes: e ? [...e.rhythm.inputs.values()] : [],
+        laneLength: settings.laneLength,
         notes: chart.notes
           .filter(
             (n, i) =>
               e &&
-              !e.judged.has(i) &&
+              !e.rhythm.judged.has(i) &&
               n.time > current(e) - 0.15 &&
               n.time < current(e) + 2,
           )
@@ -333,10 +431,7 @@ export default function Game({
           position: -2,
           paused: false,
           finished: false,
-          judged: new Map(),
-          combo: 0,
-          maxCombo: 0,
-          feedback: "FIND YOUR FLOW",
+          rhythm: new RhythmEngine(chart.notes),
           flash: [-1, -1, -1, -1, -1],
           virtual: 0,
         };
@@ -344,14 +439,19 @@ export default function Game({
         play(e);
         setState((s) => ({ ...s, loading: false }));
         window.addEventListener("keydown", key);
+        window.addEventListener("keyup", keyUp);
+        window.addEventListener("blur", blur);
         canvas.current?.addEventListener("pointerdown", touch);
+        canvas.current?.addEventListener("pointerup", touchEnd);
+        canvas.current?.addEventListener("pointercancel", touchEnd);
+        canvas.current?.addEventListener("lostpointercapture", touchEnd);
         raf = requestAnimationFrame(draw);
       } catch (error) {
         setState((s) => ({ ...s, loading: false, error: String(error) }));
       }
     })();
     const visibility = () => {
-      if (document.hidden && engine.current && !engine.current.paused) pause();
+      if (document.hidden) blur();
     };
     document.addEventListener("visibilitychange", visibility);
     const toggle = () => pause();
@@ -360,10 +460,16 @@ export default function Game({
       canceled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", blur);
       window.removeEventListener("lanes:pause", toggle);
       document.removeEventListener("visibilitychange", visibility);
       canvas.current?.removeEventListener("pointerdown", touch);
+      canvas.current?.removeEventListener("pointerup", touchEnd);
+      canvas.current?.removeEventListener("pointercancel", touchEnd);
+      canvas.current?.removeEventListener("lostpointercapture", touchEnd);
       removeMidi();
+      removeDisconnect();
       void ctx.close();
       engine.current = null;
       delete window.advanceTime;
@@ -376,11 +482,14 @@ export default function Game({
         <button className="text-button" onClick={onExit}>
           <ArrowLeft size={18} /> Library
         </button>
-        <div>
-          <strong>{track.title}</strong>
-          <span>
-            {settings.difficulty} · {count} lanes
-          </span>
+        <div className="game-track-identity">
+          <Cover track={track} />
+          <div>
+            <strong>{track.title}</strong>
+            <span>
+              {settings.difficulty} · {count} lanes
+            </span>
+          </div>
         </div>
         <button
           className="secondary"
@@ -472,7 +581,7 @@ export default function Game({
           <div className="highway-container">
             <canvas
               ref={canvas}
-              aria-label="Five-lane rhythm highway. Use configured keys or MIDI notes to hit descending notes."
+              aria-label="Five-lane rhythm highway. Use configured keys, MIDI notes, or touch. Hold long notes until their tails reach the lime line."
             />
             {state.loading ? (
               <div className="loading">Preparing audio…</div>
@@ -484,8 +593,8 @@ export default function Game({
             <span>{formatTime(track.duration)}</span>
           </div>
           <p className="game-help">
-            Hit notes as they cross the lime line · Esc to pause · Tap lanes to
-            play
+            Hit notes at the lime line · Hold long notes until the tail · Esc to
+            pause
           </p>
         </>
       )}

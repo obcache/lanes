@@ -14,4 +14,4 @@ npm run version:bump:major
 
 Tests run patch/minor/major bumps in disposable directories, check all intended values including Inno and lockfile root metadata, and ensure vendor/dependency versions stay unchanged. Rebuild/package after any bump; existing `dist/` artifacts retain their compiled versions.
 
-User requests to commit default to a patch release. `npm run commit -- "message"` uses the scaffold's release workflow, which can push if a remote exists. No commit, bump, or push is implied by ordinary implementation work. This implementation retains version 0.1.0.
+User requests to commit default to a patch release. `npm run commit -- "message"` uses the scaffold's release workflow, which can push if a remote exists. For a local-only checkpoint, use `npm run version:bump:patch` followed by git add/commit to avoid that automatic push. No commit, bump, or push is implied by ordinary implementation work.

@@ -3,6 +3,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
+const sharp = require("sharp");
+const crypto = require("node:crypto");
+const { toneWav } = require("./fixtures/audio.cjs");
 (async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "lanes-desktop-"));
   const env = { ...process.env };
@@ -27,16 +30,40 @@ const os = require("node:os");
     assert.equal(await p.evaluate(() => typeof window.require), "undefined");
     assert.equal(await p.evaluate(() => Boolean(window.lanes)), true);
     const button = (name) => p.getByRole("button", { name, exact: true });
+    const waitStore = async (name, predicate) => {
+      let last;
+      // Large artwork decoding can contend with installer compression in CI.
+      for (let i = 0; i < 400; i++) {
+        const value = await p.evaluate((name) => window.lanes.read(name), name);
+        last = value;
+        if (value && predicate(value)) return;
+        await p.waitForTimeout(50);
+      }
+      const lengths =
+        name === "profile"
+          ? Object.fromEntries(
+              ["background", "laneSkin", "theme", "avatar"].map((k) => [
+                k,
+                last?.[k]?.length,
+              ]),
+            )
+          : last;
+      const notices = await p.locator(".toast").allTextContents();
+      throw Error(
+        `Timed out waiting for ${name}.json: ${JSON.stringify(lengths)}; ${notices.join("; ")}`,
+      );
+    };
     await button("Settings").click();
     await p.getByRole("spinbutton", { name: "Timing offset (ms)" }).fill("42");
-    await p.waitForFunction(async () => {
-      const data = await window.lanes.read("settings");
-      return data.offsetMs === 42;
-    });
+    await p
+      .getByRole("slider", { name: "Lane length", exact: true })
+      .press("End");
+    await waitStore("settings", (s) => s.offsetMs === 42 && s.laneLength === 3);
     const saved = JSON.parse(
       await fs.readFile(path.join(temp, "settings.json"), "utf8"),
     );
     assert.equal(saved.offsetMs, 42);
+    assert.equal(saved.laneLength, 3);
     await assert.rejects(() =>
       p.evaluate(() => window.lanes.read("../escape")),
     );
@@ -44,11 +71,113 @@ const os = require("node:os");
       path: path.join(os.tmpdir(), "lanes-desktop.png"),
       fullPage: true,
     });
+    await button("Profile").click();
+    for (const label of [
+      "Upload background",
+      "Upload lane texture",
+      "Upload theme",
+      "Upload profile picture",
+    ])
+      await p
+        .getByLabel(label, { exact: true })
+        .setInputFiles(path.resolve("public/art/aurora.webp"));
+    const largeTheme = await sharp(crypto.randomBytes(900 * 650 * 3), {
+      raw: { width: 900, height: 650, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    await p
+      .getByLabel("Upload theme", { exact: true })
+      .setInputFiles({
+        name: "large-theme.png",
+        mimeType: "image/png",
+        buffer: largeTheme,
+      });
+    await waitStore(
+      "profile",
+      (p) =>
+        p.background.length > 100 &&
+        p.laneSkin.length > 100 &&
+        p.theme.length > 2097152 &&
+        p.avatar.length > 100,
+    );
+    const profile = JSON.parse(
+      await fs.readFile(path.join(temp, "profile.json"), "utf8"),
+    );
+    assert.ok(
+      profile.theme.startsWith("data:image/png"),
+      profile.theme.slice(0, 65),
+    );
     await button("Library").click();
+    await p.waitForFunction(() =>
+      getComputedStyle(
+        document.querySelector(".flow-banner"),
+      ).backgroundImage.includes("blob:"),
+    );
+    assert.equal(
+      await p.evaluate(async () => {
+        const src = getComputedStyle(
+            document.querySelector(".flow-banner"),
+          ).backgroundImage.slice(5, -2),
+          image = new Image();
+        await new Promise((r, j) => {
+          image.onload = r;
+          image.onerror = j;
+          image.src = src;
+        });
+        return image.naturalWidth;
+      }),
+      900,
+    );
+    const cover = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: "#2468a9" },
+    })
+      .png()
+      .toBuffer();
+    await p
+      .getByLabel("Import music files", { exact: true })
+      .setInputFiles({
+        name: "native-tags.wav",
+        mimeType: "audio/wav",
+        buffer: toneWav({ cover }),
+      });
+    await button("Select Tagged Current").waitFor({ timeout: 30000 });
+    await waitStore("library", (p) =>
+      p.tracks.some(
+        (t) =>
+          t.title === "Tagged Current" &&
+          t.metadata.albumArt.length > 100 &&
+          t.metadata.sampleRate === 44100,
+      ),
+    );
+    assert.equal(await p.locator(".track-detail .album-cover img").count(), 1);
+    await p.screenshot({
+      path: path.join(os.tmpdir(), "lanes-desktop-metadata.png"),
+    });
+    await button("Select Glass Current").click();
     await button("Beginner").click();
     await button("Play track").click();
     await p.locator(".game-stats").waitFor();
-    await p.waitForTimeout(300);
+    await p.waitForFunction(
+      () =>
+        window.render_game_to_text &&
+        JSON.parse(window.render_game_to_text()).time > 2.02,
+    );
+    await p.keyboard.down("d");
+    await p.waitForFunction(
+      () => JSON.parse(window.render_game_to_text()).holds.length === 1,
+    );
+    await p.screenshot({
+      path: path.join(os.tmpdir(), "lanes-desktop-hold.png"),
+    });
+    await p.waitForFunction(
+      () => JSON.parse(window.render_game_to_text()).time > 2.85,
+    );
+    await p.keyboard.up("d");
+    assert.ok(
+      (await p.evaluate(() => JSON.parse(window.render_game_to_text()))).score >
+        0,
+    );
     await button("Pause").click();
     await button("Resume").waitFor();
     await p.screenshot({
@@ -73,9 +202,36 @@ const os = require("node:os");
       ),
       42,
     );
+    assert.equal(
+      await next.evaluate(
+        async () => (await window.lanes.read("settings")).laneLength,
+      ),
+      3,
+    );
+    assert.equal(
+      await next.evaluate(
+        async () => (await window.lanes.read("profile")).theme,
+      ),
+      profile.theme,
+    );
+    assert.equal(
+      await next.evaluate(
+        async () => (await window.lanes.read("profile")).avatar,
+      ),
+      profile.avatar,
+    );
+    assert.equal(
+      await next.locator(".player-profile .small-avatar img").count(),
+      1,
+    );
+    assert.equal(await next.locator(".album-cover img").count(), 1);
+    assert.equal(
+      await next.locator(".app.has-background.has-theme").count(),
+      1,
+    );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS packaged Windows startup, isolated preload, validated IPC, JSON persistence across restart, practice playback/pause, CSP and console.",
+      "PASS packaged Windows startup/preload/IPC; large theme actually decodes; metadata worker/ID3/art import; avatar and JSON restart persistence; timed keyboard holds/perspective; CSP and clean console.",
     );
   } finally {
     if (app) await app.close();

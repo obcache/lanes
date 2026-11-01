@@ -15,13 +15,23 @@ Default keys are **D F J K L** from left to right. Escape pauses and resumes; th
 
 Perfect hits receive 1,000 points, Good hits 500, and misses zero. Accuracy weights those judgements as 100%, 50%, and 0%. Timing windows are ±45 ms for Perfect and ±110 ms for Good.
 
+Long notes have a connected head and tail. Press at the head and keep the keyboard key, MIDI note, or finger down until the tail reaches the lime line. A completed hold earns one judgement using the head's timing; releasing more than 110 ms before the tail is a miss and breaks the combo. Moving a finger or mouse outside the lane keeps the hold until release. Touch cancellation or unplugging a held MIDI input releases it. After pausing, resume and re-hold within 250 ms if you released the input while paused.
+
 ## Import music
 
 Choose Import music and select one or several audio files. The app decodes audio locally, detects transients and rhythm, estimates tempo, and creates all four maps. Supported formats depend on the installed audio decoder; WAV, MP3, Ogg, FLAC, and M4A can be selected. A specific codec may need conversion to WAV if decoding fails.
 
-Tracks must be 3 seconds to 30 minutes long and no larger than 100 MB. Silence or recordings without detectable attacks can be rejected. The tempo estimate can have half/double-time ambiguity, and dense or changing-tempo music can produce imperfect maps. Existing maps stay stable after import.
+Tracks must be 3 seconds to 30 minutes long and no larger than 100 MB. Silence or recordings without detectable attacks can be rejected. The tempo estimate can have half/double-time ambiguity, and dense or changing-tempo music can produce imperfect maps. Sustained energy can generate holds in all four difficulty maps; short attacks stay taps. This is a heuristic, so review maps by listening and playing.
+
+Existing tap-only maps stay stable. Select an older track and choose **Add hold notes to maps** to reanalyze its local audio for all four difficulties. Practice tracks use the updated practice maps. Previous results remain in session history and existing server leaderboards retain their original chart hashes; updated maps use separate boards. Export JSON before upgrading if you want to restore the original maps later. Reimporting identical audio alone does not update existing maps.
 
 Search matches track titles and artists. The heart marks a favorite; Favorites narrows the library. Reimporting identical audio does not create a duplicate.
+
+Imports also read available artist, title, track number, year, album, embedded album art, duration, sample rate, and bitrate. Tags come from ID3 or the file's supported tagging format; technical values come from its audio headers. Missing title falls back to the filename. Unsupported or missing tags do not prevent a playable import. Embedded raster artwork is resized to a local thumbnail; unusually large or unsupported pictures can be skipped.
+
+The library row shows album/year/track number, sample rate and bitrate, and **Your best** for the selected difficulty and exact current chart. Best scores use this device's saved sessions; an old map's score does not carry over after a map upgrade. A dash means no matching run. Search also matches album and year.
+
+Select a track and choose **Edit metadata** to fill in or correct these fields. **Browse album art** selects a PNG/JPEG/WebP cover; Remove album art restores the theme/default fallback. **Read file tags** reads an existing import's original audio into the editor, including imports created before metadata support. Review and choose Save metadata, or Cancel to discard the draft. This edits local library JSON and leaves original audio bytes, audio identity, note maps, and scores intact. The editable length is display metadata; playback and scoring always use decoded audio length. Album art appears in library/playlist covers and the gameplay header, with theme art used when a song has no cover.
 
 ## Playlists
 
@@ -43,9 +53,15 @@ Use your normal headphones or speakers and controller. In Settings, start calibr
 
 The estimate changes as samples arrive and filters inconsistent outliers. With at least eight valid taps, the offset saves automatically when the 16-second metronome session finishes. Apply offset saves it earlier. Repeat if the sample timing was inconsistent. Positive offsets compensate for late input; manual adjustment is limited to ±250 ms. Volume and note speed also save locally.
 
+**Settings → Audio & gameplay → Lane length** ranges from 60% to 300%, with a live preview. Up to 100%, lanes remain flat. Above 100%, the longer highway tilts back to fit the screen: distant notes and lane widths shrink while the lower edge stays full width. This changes look-ahead distance, not the musical clock or scoring windows. Lane length saves locally in settings.json.
+
 ## Customize your profile
 
-Open Profile to set your display name, game background, and lane texture. Upload PNG, JPEG, or WebP images, up to 5 MB and between 16 and 4096 pixels per side. Use default removes a local customization. The lane texture decorates the highway while notes and lane geometry remain readable.
+Open Profile to set your display name and three independent images. **Application background** fills the entire application behind its readable controls, including gameplay. **Lane texture** decorates only the highway. **Theme artwork** replaces the library banner and track-cover backgrounds, including the selected track's large cover; lettering stays readable above it. Upload PNG, JPEG, or WebP images, up to 5 MB each and between 16 and 4096 pixels per side. Each image has its own Use default control.
+
+Theme artwork applies to covers without album art. Large theme images now use temporary image URLs so they render in the library as well as the profile preview, without restarting. Lane artwork uses the same perspective transformation in previews and gameplay, rather than clipping a flat image.
+
+**Upload picture** beside your profile identity selects a custom profile picture for that page and the sidebar account icon. **Remove picture** restores the initial. Pictures and album covers accept the same raster types and source limits, and are resized to at most 512 pixels on their longest side. The profile picture saves locally and is included in Sync profile/Load online profile.
 
 Images apply locally immediately. To upload them to your organization profile, configure the server, Sign in with SSO, and choose Sync profile. Load online profile downloads the saved look to this device and replaces the local display name and artwork. It does not import another computer's library or timing settings.
 

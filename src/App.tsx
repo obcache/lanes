@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   Music2,
   ListMusic,
@@ -25,7 +31,15 @@ import {
   type Playlist,
   type Run,
 } from "./shared/model";
-import { loadState, writeStore, importMusic, api, hash } from "./core/storage";
+import {
+  loadState,
+  writeStore,
+  importMusic,
+  getAudio,
+  api,
+  hash,
+} from "./core/storage";
+import { demoTracks } from "./core/demo";
 import Library from "./components/Library";
 import Playlists from "./components/Playlists";
 import SettingsPage from "./components/Settings";
@@ -39,6 +53,8 @@ import {
   useMidiError,
 } from "./core/midi";
 import { MidiAccessNotice } from "./components/MidiAccess";
+import { useImageUrl } from "./core/images";
+import { PlayerAvatar } from "./components/ui";
 type State = {
   settings: Settings;
   tracks: Track[];
@@ -72,6 +88,7 @@ export default function App() {
   const [deviceAccessOpen, setDeviceAccessOpen] = useState(false),
     midiError = useMidiError();
   const stateRef = useRef(state);
+  const themeUrl = useImageUrl(state.profile.theme);
   stateRef.current = state;
   const notify = useCallback((s: string) => setMessage(s), []);
   useEffect(() => {
@@ -164,7 +181,7 @@ export default function App() {
     await api(s.settings.apiUrl, "/charts", "POST", {
       trackId: t.id,
       title: t.title,
-      artist: t.artist,
+      artist: t.artist.trim() || "Unknown artist",
       duration: t.duration,
       chartHash: await hash(serializedChart),
       chart: t.charts[run.difficulty],
@@ -240,6 +257,32 @@ export default function App() {
       notify(String(e));
     }
   }
+  async function upgradeMaps(track: Track) {
+    if (busy) return;
+    try {
+      setBusy("Analyzing sustained sounds for hold notes…");
+      const analyzed = track.id.startsWith("demo-")
+        ? demoTracks.find((t) => t.id === track.id)!
+        : await importMusic(
+            new File([await getAudio(track.id)], `${track.title}.audio`),
+            setBusy,
+          );
+      const updated = stateRef.current.tracks.map((t) =>
+        t.id === track.id
+          ? { ...t, bpm: analyzed.bpm, charts: analyzed.charts }
+          : t,
+      );
+      await writeStore("library", { schemaVersion: 1, tracks: updated });
+      setState((s) => ({ ...s, tracks: updated }));
+      notify(
+        "Four maps updated with sustain analysis. Previous scores remain in session history.",
+      );
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy("");
+    }
+  }
   async function importData() {
     try {
       let text: string | null = null;
@@ -313,7 +356,23 @@ export default function App() {
       </div>
     );
   return (
-    <div className="app">
+    <div
+      className={`app ${state.profile.background ? "has-background" : ""} ${state.profile.theme ? "has-theme" : ""}`}
+      style={
+        {
+          ...(state.profile.background
+            ? {
+                backgroundImage: `linear-gradient(#0c0d1280,#0c0d12b0),url("${state.profile.background}")`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+              }
+            : {}),
+          ...(themeUrl && state.profile.theme
+            ? { "--theme-image": `url("${themeUrl}")` }
+            : {}),
+        } as CSSProperties
+      }
+    >
       <div className="titlebar">
         <span>
           LANES <small> / {playing ? "NOW PLAYING" : page.toUpperCase()}</small>
@@ -387,9 +446,11 @@ export default function App() {
                 changeSettings({ ...state.settings, lastPage: "profile" })
               }
             >
-              <div className="small-avatar">
-                {state.profile.displayName[0].toUpperCase()}
-              </div>
+              <PlayerAvatar
+                name={state.profile.displayName}
+                image={state.profile.avatar}
+                small
+              />
               <span>
                 <strong>{state.profile.displayName}</strong>
                 <small>{state.runs.length} sessions played</small>
@@ -433,7 +494,17 @@ export default function App() {
               tracks={state.tracks}
               settings={state.settings}
               profile={state.profile}
+              runs={state.runs}
+              onUpdate={async (id, patch) => {
+                const tracks = stateRef.current.tracks.map((t) =>
+                  t.id === id ? { ...t, ...patch } : t,
+                );
+                await writeStore("library", { schemaVersion: 1, tracks });
+                setState((s) => ({ ...s, tracks }));
+                notify("Song metadata saved locally.");
+              }}
               onImport={imports}
+              onUpgrade={upgradeMaps}
               busy={busy}
               selected={selected}
               setSelected={setSelected}

@@ -35,6 +35,30 @@ $data = [
 ];
 $chart = chart($data);
 check($chart["note_count"] === 2, "Chart note count");
+$held = $data;
+$held["chart"]["version"] = 2;
+$held["chart"]["notes"][0]["duration"] = 1.25;
+function rehash(array $data): array
+{
+    $data["serializedChart"] = json_encode($data["chart"]);
+    $data["chartHash"] = hash("sha256", $data["serializedChart"]);
+    return $data;
+}
+check(chart(rehash($held))["note_count"] === 2, "Hold counts once");
+foreach ([0, -1, 11, "1", null] as $duration) {
+    $badHold = $held;
+    $badHold["chart"]["notes"][0]["duration"] = $duration;
+    rejects(fn() => chart(rehash($badHold)));
+}
+$badHold = $held;
+$badHold["chart"]["version"] = 1;
+rejects(fn() => chart(rehash($badHold)));
+$badHold = $held;
+$badHold["chart"]["notes"][1]["lane"] = 0;
+rejects(fn() => chart(rehash($badHold)));
+$badHold = $held;
+$badHold["chart"]["notes"][0]["duration"] = 3;
+rejects(fn() => chart(rehash($badHold)));
 $run = [
     "id" => "06021af8-6b5f-4826-9a1d-737c9983628e",
     "trackId" => "demo-test",

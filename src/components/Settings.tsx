@@ -15,7 +15,7 @@ import {
   useMidiConnected,
   isMidiPermissionError,
 } from "../core/midi";
-import { Heading, keyLabel } from "./ui";
+import { Heading, keyLabel, LanePreview } from "./ui";
 import Calibration from "./Calibration";
 import { MidiDeviceAccess } from "./MidiAccess";
 export default function Settings({
@@ -256,6 +256,25 @@ export default function Settings({
             />
           </label>
           <label>
+            Lane length{" "}
+            <output>{Math.round(settings.laneLength * 100)}%</output>
+            <input
+              aria-label="Lane length"
+              type="range"
+              min="0.6"
+              max="3"
+              step="0.05"
+              value={settings.laneLength}
+              onChange={(e) =>
+                onChange({ ...settings, laneLength: Number(e.target.value) })
+              }
+            />
+            <small>
+              Above 100%, the highway tilts back to fit more lane into the
+              screen.
+            </small>
+          </label>
+          <label>
             Timing offset (ms)
             <input
               type="number"
@@ -269,6 +288,13 @@ export default function Settings({
               }}
             />
           </label>
+        </div>
+        <div className="length-preview">
+          <LanePreview
+            difficulty={settings.difficulty}
+            keys={settings.keybinds}
+            laneLength={settings.laneLength}
+          />
         </div>
       </section>
       <section className="settings-section">

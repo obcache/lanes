@@ -46,10 +46,26 @@ try {
             requireThat(is_string($value), "Invalid artwork.");
             $assets[] = $value !== "" ? imageAsset($value, $config) : null;
         }
+        $theme = $user["theme_asset"] ?? null;
+        if (array_key_exists("theme", $data)) {
+            requireThat(is_string($data["theme"]), "Invalid theme artwork.");
+            $theme =
+                $data["theme"] !== ""
+                    ? imageAsset($data["theme"], $config)
+                    : null;
+        }
+        $avatar = $user["avatar_asset"] ?? null;
+        if (array_key_exists("avatar", $data)) {
+            requireThat(is_string($data["avatar"]), "Invalid profile picture.");
+            $avatar =
+                $data["avatar"] !== ""
+                    ? imageAsset($data["avatar"], $config)
+                    : null;
+        }
         query(
             $db,
-            "UPDATE users SET display_name=?,background_asset=?,lane_asset=? WHERE id=?",
-            [$name, ...$assets, $user["id"]],
+            "UPDATE users SET display_name=?,background_asset=?,lane_asset=?,theme_asset=?,avatar_asset=? WHERE id=?",
+            [$name, ...$assets, $theme, $avatar, $user["id"]],
         );
         echo '{"ok":true}';
     } elseif ($route === "/charts" && $method === "POST") {

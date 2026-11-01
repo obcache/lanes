@@ -7,8 +7,17 @@ import {
   Music2,
   Check,
   ChevronRight,
+  Pencil,
 } from "lucide-react";
-import type { Track, Settings, Profile, Difficulty } from "../shared/model";
+import type {
+  Track,
+  Settings,
+  Profile,
+  Difficulty,
+  Run,
+} from "../shared/model";
+import TrackEditor, { type TrackPatch } from "./TrackEditor";
+import { usePersonalBests } from "../core/personal-bests";
 import {
   Cover,
   DifficultyPicker,
@@ -20,7 +29,10 @@ export default function Library({
   tracks,
   settings,
   profile,
+  runs,
+  onUpdate,
   onImport,
+  onUpgrade,
   onFavorite,
   onDifficulty,
   onPlay,
@@ -31,7 +43,10 @@ export default function Library({
   tracks: Track[];
   settings: Settings;
   profile: Profile;
+  runs: Run[];
+  onUpdate: (id: string, patch: TrackPatch) => Promise<void>;
   onImport: (files: FileList) => void;
+  onUpgrade: (track: Track) => void;
   onFavorite: (id: string) => void;
   onDifficulty: (d: Difficulty) => void;
   onPlay: (track: Track) => void;
@@ -41,13 +56,17 @@ export default function Library({
 }) {
   const [query, setQuery] = useState(""),
     [favorites, setFavorites] = useState(false),
-    input = useRef<HTMLInputElement>(null);
+    input = useRef<HTMLInputElement>(null),
+    [editing, setEditing] = useState<string | null>(null),
+    bests = usePersonalBests(tracks, runs, settings.difficulty);
   const filtered = useMemo(
     () =>
       tracks.filter(
         (t) =>
           (!favorites || t.favorite) &&
-          `${t.title} ${t.artist}`.toLowerCase().includes(query.toLowerCase()),
+          `${t.title} ${t.artist} ${t.metadata.album} ${t.metadata.year || ""}`
+            .toLowerCase()
+            .includes(query.toLowerCase()),
       ),
     [tracks, query, favorites],
   );
@@ -118,12 +137,24 @@ export default function Library({
             </button>
           </div>
         </div>
-        <div className="track-table">
+        {editing && tracks.find((t) => t.id === editing) ? (
+          <TrackEditor
+            key={editing}
+            track={tracks.find((t) => t.id === editing)!}
+            onClose={() => setEditing(null)}
+            onSave={(patch) => onUpdate(editing, patch)}
+          />
+        ) : null}
+        <div className="track-table rich-track-table">
           <div className="track-head">
             <span>SONG</span>
             <span>LENGTH</span>
             <span>BPM</span>
-            <span>MAPS</span>
+            <span
+              title={`Personal best for the current ${settings.difficulty} chart`}
+            >
+              YOUR BEST
+            </span>
             <span />
           </div>
           {filtered.map((t) => (
@@ -139,7 +170,28 @@ export default function Library({
                 <Cover track={t} />
                 <span>
                   <strong>{t.title}</strong>
-                  <small>{t.artist}</small>
+                  <small>{t.artist || "Unknown artist"}</small>
+                  <small className="track-album">
+                    {[
+                      t.metadata.album,
+                      t.metadata.year,
+                      t.metadata.trackNumber
+                        ? `#${t.metadata.trackNumber}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Album metadata not set"}
+                  </small>
+                  <small className="track-technical">
+                    {[
+                      t.metadata.sampleRate
+                        ? `${Number((t.metadata.sampleRate / 1000).toFixed(3))} kHz`
+                        : "Sample rate —",
+                      t.metadata.bitrate
+                        ? `${Math.round(t.metadata.bitrate / 1000)} kbps`
+                        : "Bitrate —",
+                    ].join(" · ")}
+                  </small>
                 </span>
                 {track?.id === t.id ? (
                   <span className="playing-bars">
@@ -149,12 +201,14 @@ export default function Library({
                   </span>
                 ) : null}
               </button>
-              <span>{formatTime(t.duration)}</span>
+              <span>{formatTime(t.metadata.duration ?? t.duration)}</span>
               <span>{t.bpm || "—"}</span>
-              <span className="map-indicator" aria-label="4 maps generated">
-                {[0, 1, 2, 3].map((n) => (
-                  <i key={n} style={{ opacity: 1 - n * 0.16 }} />
-                ))}
+              <span
+                className="personal-best"
+                aria-label={`Personal best for ${t.title}, ${settings.difficulty}: ${bests[t.id] ?? "not played"}`}
+                title={`Current ${settings.difficulty} chart · local sessions`}
+              >
+                {bests[t.id]?.toLocaleString() ?? "—"}
               </span>
               <button
                 className={`favorite ${t.favorite ? "is-favorite" : ""}`}
@@ -192,12 +246,25 @@ export default function Library({
             <Cover track={track} large />
             <div className="detail-title">
               <h2>{track.title}</h2>
-              <p>{track.artist}</p>
+              <p>{track.artist || "Unknown artist"}</p>
+              {track.metadata.album ? (
+                <p className="detail-album">
+                  {track.metadata.album}
+                  {track.metadata.year ? ` · ${track.metadata.year}` : ""}
+                </p>
+              ) : null}
             </div>
+            <button
+              className="secondary edit-metadata"
+              aria-expanded={editing === track.id}
+              onClick={() => setEditing(track.id)}
+            >
+              <Pencil size={15} /> Edit metadata
+            </button>
             <div className="track-metrics">
               <div>
                 <strong>{formatTime(track.duration)}</strong>
-                <small>LENGTH</small>
+                <small>PLAY TIME</small>
               </div>
               <div>
                 <strong>{track.bpm || "—"}</strong>
@@ -226,6 +293,7 @@ export default function Library({
               difficulty={settings.difficulty}
               keys={settings.keybinds}
               skin={profile.laneSkin}
+              laneLength={settings.laneLength}
             />
             <button
               className="primary play-button"
@@ -238,6 +306,15 @@ export default function Library({
                 ? "Original practice track · ready to play"
                 : "Analyzed locally · audio stays on this device"}
             </p>
+            {track.charts.pro.version === 1 ? (
+              <button
+                className="secondary"
+                disabled={!!busy}
+                onClick={() => onUpgrade(track)}
+              >
+                Add hold notes to maps
+              </button>
+            ) : null}
           </>
         ) : null}
       </aside>

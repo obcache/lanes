@@ -2,7 +2,7 @@
   "name": "lanes/api",
   "description": "LANES profile and community leaderboard API",
   "type": "project",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "require": {
     "php": "^8.2",
     "ext-pdo": "*",

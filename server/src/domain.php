@@ -67,7 +67,7 @@ function chart(array $data): array
     $diff = difficulty($chart["difficulty"] ?? null);
     $notes = $chart["notes"] ?? null;
     requireThat(
-        ($chart["version"] ?? null) === 1 &&
+        in_array($chart["version"] ?? null, [1, 2], true) &&
             is_array($notes) &&
             count($notes) > 0 &&
             count($notes) <= 50000,
@@ -81,6 +81,7 @@ function chart(array $data): array
     $lanes = ["beginner" => 3, "normal" => 4, "expert" => 5, "pro" => 5][$diff];
     $last = -1;
     $duplicates = [];
+    $ends = [-1, -1, -1, -1, -1];
     foreach ($notes as $note) {
         $time = $note["time"] ?? null;
         $lane = $note["lane"] ?? null;
@@ -96,6 +97,19 @@ function chart(array $data): array
             "Invalid note time or lane.",
         );
         $key = $time . ":" . $lane;
+        $hold = $note["duration"] ?? null;
+        requireThat(
+            !array_key_exists("duration", $note) ||
+                ($chart["version"] === 2 &&
+                    (is_int($hold) || is_float($hold)) &&
+                    is_finite((float) $hold) &&
+                    $hold >= 0.15 &&
+                    $hold <= 10 &&
+                    $time + $hold <= $duration),
+            "Invalid hold duration.",
+        );
+        requireThat($time > $ends[$lane], "Overlapping notes in one lane.");
+        $ends[$lane] = $time + ($hold ?? 0);
         requireThat(!isset($duplicates[$key]), "Duplicate note.");
         $duplicates[$key] = true;
         $last = $time;
