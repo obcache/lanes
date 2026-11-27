@@ -26,8 +26,11 @@ The original practice tracks work immediately. For the browser development previ
 - Local lane-length slider with a perspective highway and live preview.
 - ID3/container metadata and embedded album-art import; local metadata editor with cover-file browsing and tag re-reading; current-chart personal bests in library rows.
 - Custom profile pictures in the profile/sidebar account icons and authenticated profile sync.
+- Full-height gameplay lanes with a right-side score/control/timeline panel; local per-song LRC/SRT lyrics scrolling down on the left; a pinnable navbar with play-mode auto-hide and left-edge reveal.
 - Versioned JSON backup/import. Audio, playlists, calibration, and device/workspace settings stay local.
-- PHP API with organization OIDC login, group-derived roles, PKCE-bound desktop sign-in, image validation, chart registration, score/stat collection, and version-specific leaderboards.
+- PHP API with Google OIDC login, database-managed player/admin roles, PKCE-bound desktop sign-in, image validation and score/stat collection.
+- Companion Library Manager detection/contextual launch, prompted verified download and silent installation; server-wide web manager links.
+- Quiet player notifications and multiselect server-library sync; shared published songs/maps define the leaderboards while personal libraries and results remain local.
 
 Automatic charting estimates musically useful transients; it is not an authored-chart quality guarantee. Community scores are unverified client submissions, with server-side consistency checks. No anti-cheat authority or public hosting is implied.
 
@@ -37,13 +40,14 @@ Automatic charting estimates musically useful transients; it is not an authored-
 npm test
 npm run test:api
 npm run api:dependencies
+npm run manager:stage
 npm run package
 npm run test:desktop
 npm run package:installer
 npm run deploy:check
 ```
 
-With `npm run dev` running, `npm run test:smoke` exercises the complete browser workflow, `npm run test:game` checks holds and customization, `npm run test:metadata` checks large themes, proportional textures, tags/cover editing, personal bests and avatars, and `npm run test:midi` checks permission recovery (also requires a packaged app). API tests need PHP with PDO SQLite, curl, and GD; production uses MySQL. Inno Setup 6 is required for the installer (or set `ISCC_PATH`). All shipped artifacts are under `dist/`:
+With `npm run dev` running, `npm run test:smoke` exercises the complete browser workflow, `npm run test:game` checks holds and customization, `npm run test:metadata` checks large themes, proportional textures, tags/cover editing, personal bests and avatars, `npm run test:play-layout` checks the full-height panel, timed lyrics and navbar, and `npm run test:midi` checks permission recovery (also requires a packaged app). API tests need PHP with PDO SQLite, curl, and GD; production uses MySQL. Inno Setup 6 is required for the installer (or set `ISCC_PATH`). All shipped artifacts are under `dist/`:
 
 - `dist/LANES-win32-x64/LANES.exe` — launch with its adjacent runtime files.
 - `dist/installer/LANES-<version>-Setup.exe` — unsigned Windows installer (filename follows package version).
@@ -51,7 +55,7 @@ With `npm run dev` running, `npm run test:smoke` exercises the complete browser 
 
 ## Online setup
 
-The app runs locally without credentials. To activate online features, apply server migrations 001, 002, then 003 for a new database (only unapplied migrations for existing databases), deploy the server artifact, and configure your organization's OIDC provider. Migration 003 adds profile-picture storage; schema-2 servers need 003 before this API. No real database, identity provider, signing certificate, or production host is configured in this repository. See [deployment](docs/developer/deployment.md) for exact setup, backup, and rollback instructions. Set the API URL in Settings, then sign in from Profile. Completed runs sync automatically when a server is configured; Sync score retries a failed submission.
+The app runs locally without credentials. Stage the companion release from the adjacent `lanes-llibMgr` checkout, then deploy the combined server artifact with private Google OAuth/MySQL configuration. Fresh databases need migrations 001–005; apply only unapplied migrations on existing services. Migration 004 is the companion's shared catalog migration and must be applied only once. Migration 005 enables catalog-authorized boards while retaining score history. Set the API URL in Settings and sign in from Profile. Only current published maps can submit online scores. See [Google setup](docs/developer/google-oauth.md), [manager integration/deployment](docs/developer/library-manager.md) and [deployment](docs/developer/deployment.md). This implementation did not modify the live server or database.
 
 ## Documentation
 

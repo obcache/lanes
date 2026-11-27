@@ -50,6 +50,7 @@ export default function Profile({
   async function load() {
     const data = await api(settings.apiUrl, "/profile");
     setOnline(true);
+    window.dispatchEvent(new Event("lanes-auth-changed"));
     if (data.profile) {
       const p = ProfileSchema.parse({ ...data.profile, schemaVersion: 1 });
       onChange(p);
@@ -342,6 +343,7 @@ export default function Profile({
               try {
                 await api(settings.apiUrl, "/auth/logout", "POST");
                 setOnline(false);
+                window.dispatchEvent(new Event("lanes-auth-changed"));
                 notify("Signed out.");
               } catch (e) {
                 notify(String(e));

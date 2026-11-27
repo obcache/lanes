@@ -29,6 +29,32 @@ $db->exec(
 $db->exec(
     file_get_contents($root . "/server/database/migrations/003_avatar.sql"),
 );
+// Translate MySQL-only table/index syntax for this isolated fixture; production uses unchanged 004.
+$catalogSql = file_get_contents(
+    $root . "/server/database/migrations/004_library_catalog.sql",
+);
+$catalogSql = preg_replace(
+    '/^\s*(INDEX |UNIQUE KEY |FOREIGN KEY).*$/m',
+    "",
+    $catalogSql,
+);
+$catalogSql = str_replace(
+    "BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY",
+    "INTEGER PRIMARY KEY AUTOINCREMENT",
+    $catalogSql,
+);
+$catalogSql = preg_replace(
+    "/\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;/",
+    ");",
+    $catalogSql,
+);
+$catalogSql = preg_replace("/,\s*\)/", ")", $catalogSql);
+$db->exec($catalogSql);
+$db->exec(
+    file_get_contents(
+        $root . "/server/database/migrations/005_catalog_leaderboards.sql",
+    ),
+);
 $token = bin2hex(random_bytes(32));
 $otherToken = bin2hex(random_bytes(32));
 $db->prepare(
@@ -126,7 +152,11 @@ function req(
         CURLOPT_TIMEOUT => 5,
     ]);
     if ($body !== null) {
-        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($body));
+        curl_setopt(
+            $curl,
+            CURLOPT_POSTFIELDS,
+            json_encode($body, JSON_PRESERVE_ZERO_FRACTION),
+        );
     }
     $raw = curl_exec($curl);
     $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
@@ -149,8 +179,8 @@ try {
     test(
         (int) $db
             ->query("SELECT MAX(version) FROM schema_migrations")
-            ->fetchColumn() === 3,
-        "migrations 002 and 003 on schema-1 fixture",
+            ->fetchColumn() === 5,
+        "migrations 002 through 005 on schema-1 fixture",
     );
     test(req("/health")[0] === 200, "health route");
     test(req("/profile")[0] === 401, "authentication required");
@@ -277,8 +307,82 @@ try {
         "chartHash" => $chartHash,
     ];
     test(
+        req("/charts", "POST", $registration, $token)[0] === 409,
+        "unpublished charts cannot create online boards",
+    );
+    $publishedTrack = [
+        "id" => "demo-test",
+        "title" => "Fixture Song",
+        "artist" => "Test",
+        "duration" => 3,
+        "bpm" => 120,
+        "favorite" => false,
+        "art" => 0,
+        "importedAt" => "2026-11-07T12:00:00Z",
+        "metadata" => [
+            "album" => "",
+            "trackNumber" => "",
+            "year" => null,
+            "duration" => null,
+            "sampleRate" => null,
+            "bitrate" => null,
+            "albumArt" => "",
+        ],
+        "charts" => [],
+    ];
+    foreach (["beginner", "normal", "expert", "pro"] as $diff) {
+        $publishedTrack["charts"][$diff] = [...$chart, "difficulty" => $diff];
+    }
+    $db->prepare("INSERT INTO library_catalog VALUES(?,?,1,0,0,1,?)")->execute([
+        "demo-test",
+        json_encode($publishedTrack),
+        time(),
+    ]);
+    test(req("/catalog")[0] === 401, "catalog requires sign in");
+    test(
+        req("/catalog", "GET", null, $token)[1]["entries"][0]["track"]["id"] ===
+            "demo-test",
+        "game reads manager catalog truth",
+    );
+    test(
+        req("/catalog/demo-test", "GET", null, $token)[1]["entry"][
+            "revision"
+        ] === 1,
+        "single-song revision check reads same catalog",
+    );
+    test(
+        req(
+            "/leaderboards?track=demo-private&difficulty=beginner",
+            "GET",
+            null,
+            $token,
+        )[0] === 409,
+        "unpublished leaderboard rejected",
+    );
+    test(
         req("/charts", "POST", $registration, $token)[0] === 200,
         "chart registration",
+    );
+    $db->prepare(
+        "INSERT INTO charts(track_id,title,artist,duration,difficulty,chart_hash,note_count,chart_json) VALUES(?,?,?,?,?,?,?,?)",
+    )->execute([
+        "demo-test",
+        "Legacy fixture",
+        "Test",
+        3,
+        "beginner",
+        $chartHash,
+        2,
+        $serialized,
+    ]);
+    test(
+        req("/charts", "POST", $registration, $token)[0] === 200 &&
+            $db
+                ->query(
+                    "SELECT catalog_hash FROM charts WHERE chart_hash='$chartHash'",
+                )
+                ->fetchColumn() !== null,
+        "matching legacy registration is revalidated for historical boards",
     );
     test(
         req(
@@ -340,8 +444,8 @@ try {
                 null,
                 $token,
             )[1]["entries"],
-        ) === 0,
-        "chart version isolation",
+        ) === 1,
+        "client hash cannot override canonical server board",
     );
     $second = [
         ...$run,
@@ -363,6 +467,157 @@ try {
         count($board[1]["entries"]) === 1 &&
             $board[1]["entries"][0]["score"] === 2000,
         "one best score per player",
+    );
+    $twin = [
+        ...$publishedTrack,
+        "id" => "demo-twin",
+        "title" => "Same pattern, another song",
+    ];
+    $db->prepare("INSERT INTO library_catalog VALUES(?,?,1,0,0,1,?)")->execute([
+        "demo-twin",
+        json_encode($twin),
+        time(),
+    ]);
+    $twinRegistration = req(
+        "/charts",
+        "POST",
+        [...$registration, "trackId" => "demo-twin"],
+        $token,
+    );
+    test(
+        $twinRegistration[0] === 200 &&
+            $twinRegistration[1]["chartHash"] !== $chartHash,
+        "identical patterns can register for different songs",
+    );
+    $twinRun = [
+        ...$run,
+        "id" => "46021af8-6b5f-4826-9a1d-737c9983628e",
+        "trackId" => "demo-twin",
+    ];
+    test(
+        req("/runs", "POST", $twinRun, $token)[0] === 200 &&
+            req(
+                "/leaderboards?track=demo-twin&difficulty=beginner",
+                "GET",
+                null,
+                $token,
+            )[1]["entries"][0]["score"] === 1500 &&
+            req(
+                "/leaderboards?track=demo-test&difficulty=beginner",
+                "GET",
+                null,
+                $token,
+            )[1]["entries"][0]["score"] === 2000,
+        "identical patterns keep audio identities and boards separate",
+    );
+    $db->exec(
+        "DELETE FROM runs WHERE id='46021af8-6b5f-4826-9a1d-737c9983628e'",
+    );
+    $edited = $chart;
+    $edited["notes"][0]["time"] = 0.5;
+    $editedJson = json_encode($edited);
+    test(
+        req(
+            "/charts",
+            "POST",
+            [
+                ...$registration,
+                "chart" => $edited,
+                "serializedChart" => $editedJson,
+                "chartHash" => hash("sha256", $editedJson),
+            ],
+            $token,
+        )[0] === 409,
+        "private edited map rejected",
+    );
+    // Key order and numeric spelling must not split one published map into multiple boards.
+    $equivalent = [
+        "notes" => [
+            ["duration" => 0.8, "lane" => 0, "time" => 1.0],
+            ["lane" => 2, "time" => 2.0],
+        ],
+        "difficulty" => "beginner",
+        "version" => 2,
+    ];
+    $equivalentJson = json_encode($equivalent, JSON_PRESERVE_ZERO_FRACTION);
+    $equivalentHash = hash("sha256", $equivalentJson);
+    test(
+        req(
+            "/charts",
+            "POST",
+            [
+                ...$registration,
+                "chart" => $equivalent,
+                "serializedChart" => $equivalentJson,
+                "chartHash" => $equivalentHash,
+            ],
+            $token,
+        )[0] === 200,
+        "equivalent JSON maps use canonical fingerprint",
+    );
+    test(
+        req(
+            "/runs",
+            "POST",
+            [
+                ...$run,
+                "id" => "26021af8-6b5f-4826-9a1d-737c9983628e",
+                "chartHash" => $equivalentHash,
+            ],
+            $token,
+        )[0] === 200,
+        "equivalent map result accepted",
+    );
+    test(
+        count(
+            req(
+                "/leaderboards?track=demo-test&difficulty=beginner",
+                "GET",
+                null,
+                $token,
+            )[1]["entries"],
+        ) === 1,
+        "equivalent JSON hashes share one best per player",
+    );
+    // Remove this extra fixture result so existing restore assertions retain their intended count.
+    $db->exec(
+        "DELETE FROM runs WHERE id='26021af8-6b5f-4826-9a1d-737c9983628e'",
+    );
+    $publishedTrack["charts"]["beginner"] = $edited;
+    $db->prepare(
+        "UPDATE library_catalog SET track_json=?,revision=2 WHERE track_id=?",
+    )->execute([json_encode($publishedTrack), "demo-test"]);
+    test(
+        count(
+            req(
+                "/leaderboards?track=demo-test&difficulty=beginner",
+                "GET",
+                null,
+                $token,
+            )[1]["entries"],
+        ) === 0,
+        "catalog map revision excludes old scores without deleting history",
+    );
+    test(
+        req(
+            "/runs",
+            "POST",
+            [...$run, "id" => "36021af8-6b5f-4826-9a1d-737c9983628e"],
+            $token,
+        )[0] === 409,
+        "stale published map score rejected",
+    );
+    $db->exec(
+        "UPDATE library_catalog SET deleted=1 WHERE track_id='demo-test'",
+    );
+    test(
+        req(
+            "/leaderboards?track=demo-test&difficulty=beginner",
+            "GET",
+            null,
+            $token,
+        )[0] === 409,
+        "removed song board unavailable",
     );
     $code = bin2hex(random_bytes(32));
     $verifier = rtrim(strtr(base64_encode(random_bytes(32)), "+/", "-_"), "=");
@@ -416,6 +671,24 @@ try {
         (int) $restored->query("SELECT COUNT(*) FROM runs")->fetchColumn() ===
             2,
         "backup restore fixture",
+    );
+    $rollback005 = file_get_contents(
+        $root . "/server/database/rollback/005_catalog_leaderboards.sql",
+    );
+    $rollback005 = str_replace(" ON charts;", ";", $rollback005);
+    $restored->exec($rollback005);
+    $restored->exec(
+        file_get_contents(
+            $root . "/server/database/rollback/004_library_catalog.sql",
+        ),
+    );
+    test(
+        (int) $restored->query("SELECT COUNT(*) FROM runs")->fetchColumn() ===
+            2 &&
+            (int) $restored
+                ->query("SELECT MAX(version) FROM schema_migrations")
+                ->fetchColumn() === 3,
+        "catalog rollback preserves original scores",
     );
     $restored->exec(
         file_get_contents($root . "/server/database/rollback/003_avatar.sql"),

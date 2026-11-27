@@ -10,5 +10,10 @@ const bridge: DesktopBridge = {
   window: (action) => ipcRenderer.send("window:action", action),
   exportData: (value) => ipcRenderer.invoke("backup:export", value),
   importData: () => ipcRenderer.invoke("backup:import"),
+  managerStatus: () => ipcRenderer.invoke("manager:status"),
+  managerOpen: (request) => ipcRenderer.invoke("manager:open", request),
+  managerWeb: (request) => ipcRenderer.invoke("manager:web", request),
+  catalogAudio: (id) => ipcRenderer.invoke("catalog:audio", id),
+  removeCatalogAudio: (id) => ipcRenderer.invoke("catalog:remove-audio", id),
 };
 contextBridge.exposeInMainWorld("lanes", bridge);

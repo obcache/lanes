@@ -15,6 +15,10 @@ Default keys are **D F J K L** from left to right. Escape pauses and resumes; th
 
 Perfect hits receive 1,000 points, Good hits 500, and misses zero. Accuracy weights those judgements as 100%, 50%, and 0%. Timing windows are ±45 ms for Perfect and ±110 ms for Good.
 
+The highway fills the available gameplay height. The panel on the right holds song information, Pause/Resume, score, combo, accuracy, progress/time, Library and playlist advancement. Its controls scroll independently in short windows.
+
+While playing, choose **Auto-hide** (the unpin icon above the navbar logo) to slide the navbar out of view. Move the mouse into the leftmost approximately 60 pixels to reveal it; move away to collapse it again. Choose **Pin navigation** to keep it visible. The **Show navigation** button also opens it with touch or keyboard and focuses the pin control. The choice saves in local settings.json. Navigation is fully visible outside gameplay; pinning does not restart the song.
+
 Long notes have a connected head and tail. Press at the head and keep the keyboard key, MIDI note, or finger down until the tail reaches the lime line. A completed hold earns one judgement using the head's timing; releasing more than 110 ms before the tail is a miss and breaks the combo. Moving a finger or mouse outside the lane keeps the hold until release. Touch cancellation or unplugging a held MIDI input releases it. After pausing, resume and re-hold within 250 ms if you released the input while paused.
 
 ## Import music
@@ -32,6 +36,20 @@ Imports also read available artist, title, track number, year, album, embedded a
 The library row shows album/year/track number, sample rate and bitrate, and **Your best** for the selected difficulty and exact current chart. Best scores use this device's saved sessions; an old map's score does not carry over after a map upgrade. A dash means no matching run. Search also matches album and year.
 
 Select a track and choose **Edit metadata** to fill in or correct these fields. **Browse album art** selects a PNG/JPEG/WebP cover; Remove album art restores the theme/default fallback. **Read file tags** reads an existing import's original audio into the editor, including imports created before metadata support. Review and choose Save metadata, or Cancel to discard the draft. This edits local library JSON and leaves original audio bytes, audio identity, note maps, and scores intact. The editable length is display metadata; playback and scoring always use decoded audio length. Album art appears in library/playlist covers and the gameplay header, with theme art used when a song has no cover.
+
+## Timed lyrics
+
+Select a song in Library, choose **Edit metadata**, then **Import lyrics** under Timed lyrics. Select a UTF-8 `.lrc` or `.srt` file and choose **Save metadata**. **Replace lyrics** changes the draft file, **Remove lyrics** clears it, and Cancel discards those changes. Each song keeps its own parsed lyrics in local library.json and JSON backups; lyrics are never sent to the server.
+
+LRC accepts `[mm:ss]`, fractional seconds, repeated timestamps, common metadata headers and a millisecond `[offset:...]`. A positive LRC offset brings lines forward; an empty timestamped line ends the previous phrase for an instrumental break. SRT accepts numbered or unnumbered `hh:mm:ss,mmm --> hh:mm:ss,mmm` cues and multiline text. SRT end times clear the highlight during gaps. Files are limited to 1 MB, 5,000 timed lines and 1,000 characters per line. Invalid imports leave the existing draft intact. This is line timing; word-level karaoke tags are not interpreted.
+
+Lyrics appear to the left of the highway. Upcoming lines arrive from above and move downward, with the current line highlighted in the middle. Timing follows song playback, including count-in, pause/resume and retry; input calibration does not shift the lyrics. Long lines are shortened visually to fit their row. Songs without lyrics use the space for gameplay.
+
+## Library Manager
+
+**Library manager** buttons in Library, Playlists and the metadata editor open the separate LANES Library Manager. The titlebar **Library** menu and right-click menus also offer it, including note-map and lyric shortcuts for a song. LANES detects its Windows installation. If missing, it asks whether to download and install it; **Install and open** verifies the download and installs quietly, while **Cancel** leaves it uninstalled. A configured server with the manager release files is required to download it. In a browser, the buttons open the corresponding web manager instead. **Server library on web** opens the shared catalog workspace, where server changes require an administrator account.
+
+The desktop manager reads the current game library into its own workspace. To return edits, choose **Export LANES JSON** in the manager and **Settings → Import JSON** in LANES. Export a current game backup first. Audio stays local; keep the media folder. The manager does not automatically overwrite a running game's JSON.
 
 ## Playlists
 
@@ -67,15 +85,21 @@ Images apply locally immediately. To upload them to your organization profile, c
 
 ## Online profiles and leaderboards
 
-Your operator supplies the API base URL, such as `https://lanes.example.com/api`. Save it in Settings, then use Sign in with SSO from Profile. Your organization must assign a LANES player or admin group. Desktop sign-in opens your system browser and returns to LANES; sign-in expires after eight hours or when the desktop app closes.
+Your operator supplies the API base URL, such as `https://lanes.example.com/api` or a URL ending in `/lanes/public/api`. Save it in Settings, then use Sign in with SSO from Profile. Google identifies your account; LANES stores player/admin access in its database. Desktop sign-in opens your system browser and returns to LANES; sign-in expires after eight hours or when the desktop app closes.
+
+The operator manages LANES access and administrator assignments on the service. Google account/profile data does not grant administrator rights. Sign out ends the LANES session while your Google browser session may remain active.
+
+Players see a small **server songs available** button in the sidebar when published songs are missing locally. Open it, or choose **Library → Sync server library…**, to review the list. Every missing song starts checked; uncheck songs or use the select-all checkbox, then choose **Sync from server**. LANES downloads verified audio with the published metadata, covers, lyrics and four note maps. Successful downloads remain available if another selected song fails; retry the rest. Different local maps are offered unchecked and only replaced if explicitly selected.
+
+Untouched server downloads follow newer published revisions. When an administrator removes a song, their keep/remove-downloads choice applies only to unchanged managed copies. Your own imports, edited songs and score history remain. Favorites do not make a managed copy independent; reimporting the original audio does. Failed refreshes never imply a server removal. Restored songs become available again. The manager's shared catalog is also visible to players; publication/removal controls require an administrator.
 
 Finished runs save locally first and attempt to sync when a server is configured. Sync score on the result screen retries an upload; retries do not duplicate a run. Profile statistics on the server aggregate submitted runs. The profile's session counters in the app describe this device's recent local history (up to 2,000 runs).
 
-Leaderboards show the best score per player for the same audio identity, difficulty, and exact chart version. These are community submissions, not verified competitive scores. No invented scores are displayed when offline or when a board is empty. A server connection and organization sign-in are required to view the board.
+Leaderboards list active server songs, including songs you have not downloaded. Each board compares the current published map and difficulty, with one best score per player. Private maps and older published maps remain playable and retain local results, but cannot submit to the current board. These are community submissions, not verified competitive scores. No invented scores are displayed when offline or when a board is empty. A server connection and sign-in are required.
 
 ## Local files and backups
 
-The installed app stores `settings.json`, `library.json`, `playlists.json`, `profile.json`, and `runs.json` under Electron's user-data directory (normally `%APPDATA%\LANES`). Original imported audio is copied into its `media/` folder using content hashes. Installed application files are separate. Mutable JSON writes keep a `.bak` copy of the previous file.
+The installed app stores `settings.json`, `library.json`, `playlists.json`, `profile.json`, `runs.json` and server-download ownership in `catalog.json` under Electron's user-data directory (normally `%APPDATA%\LANES`). Original imported/downloaded audio is copied into its `media/` folder using content hashes. Installed application files are separate. Mutable JSON writes keep a `.bak` copy of the previous file. Game exports include download ownership; imports from older tools without that information are treated as personal copies.
 
 Settings → Export JSON downloads metadata, playlists, preferences, artwork, and recent results in format version 1. Audio is excluded. Import JSON replaces those local records after validation. Export a backup before importing. To move the library to another machine, keep the local media folder too, or reimport the same audio files.
 
@@ -88,4 +112,4 @@ The browser preview stores JSON in localStorage and audio blobs in IndexedDB. Cl
 - MIDI not responding: reconnect the controller, choose Connect MIDI, and check input device, channel, and note mappings.
 - Poor timing: recalibrate after changing sound devices, Bluetooth connections, or controllers.
 - Local data cannot open: original files are preserved. Restore the affected JSON from its `.bak` file or a known-good export.
-- Online error: check the API URL, sign in again, and ask the operator to check PHP extensions, migrations, and identity-provider group claims.
+- Online error: check the API URL, sign in again, and ask the operator to check PHP extensions, migrations, Google configuration and database access roles.

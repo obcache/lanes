@@ -26,8 +26,9 @@
     "storage": "mysql",
     "users": "multi",
     "authentication": "oidc",
-    "authorization": "hybrid",
-    "adminSetup": "external",
+    "oidcProvider": "google",
+    "authorization": "roles",
+    "adminSetup": "database",
     "adminUsername": "admin",
     "deployment": "desktop",
     "packaging": "inno",
@@ -38,13 +39,14 @@
   },
   "foundationPath": "docs/PROJECT_FOUNDATION.md",
   "artifactBoundary": "dist/",
-  "migrationPolicy": "Apply MySQL migrations 001, 002, 003 explicitly in order on fresh databases; only unapplied versions on existing databases. Production backup/restore is verified separately from SQLite fixtures.",
+  "migrationPolicy": "Apply MySQL migrations 001 through 005 explicitly in order on fresh databases; only unapplied versions on existing services. Migration 004 is shared with Library Manager and runs once. Preserve score history; validate production backup/restore separately from SQLite fixtures.",
   "layout": {
     "docs": [
       "AGENTS.md",
       "docs/dev-ledger.md",
       "docs/developer/build.md",
       "docs/developer/deployment.md",
+      "docs/developer/auth0.md",
       "docs/developer/engineering-geometry.md",
       "docs/developer/handoff.md",
       "docs/developer/project-gravity.md",
@@ -59,7 +61,9 @@
       "tools/project-mgmt/README.md",
       "docs/developer/architecture.md",
       "docs/design/art-direction.md",
-      "docs/design/verification.md"
+      "docs/design/verification.md",
+      "docs/developer/library-manager.md",
+      "docs/developer/google-oauth.md"
     ],
     "tools": [
       "tools/project-mgmt/commit-release.js",
@@ -72,7 +76,8 @@
       "tools/project-mgmt/version-bump.js",
       "tools/project-mgmt/version-show.js",
       "tools/project-mgmt/version-sync.js",
-      "tools/project-mgmt/version-targets.js"
+      "tools/project-mgmt/version-targets.js",
+      "tools/build/manager-stage.cjs"
     ]
   },
   "files": [
@@ -205,7 +210,7 @@
   "runtimeAssumptions": {
     "desktop": "Windows x64 / Electron; isolated renderer and local JSON/media under userData",
     "server": "PHP 8.2+, Apache, MySQL 8+ or MariaDB 10.6+; public/ only document root",
-    "authentication": "Organization OIDC; ID-token groups assign player/admin; no password bootstrap",
+    "authentication": "Auth0 via PHP OIDC; namespaced ID-token groups assign player/admin; no password bootstrap; public activation pending",
     "configuration": "LANES_CONFIG points outside artifact/document root; no credentials shipped"
   },
   "deployShape": [
@@ -272,7 +277,41 @@
       "server/database/rollback/003_avatar.sql",
       "tests/metadata.test.ts",
       "tests/metadata-workflow.cjs",
-      "tests/fixtures/audio.cjs"
+      "tests/fixtures/audio.cjs",
+      "src/core/lyrics.ts",
+      "src/components/Lyrics.tsx",
+      "tests/lyrics.test.ts",
+      "tests/game-layout.cjs",
+      "server/config.auth0.example.php",
+      "server/src/auth0-config.php",
+      "server/auth0/lanes-groups.cjs",
+      "server/tests/auth0.php",
+      "tests/auth0-action.test.cjs",
+      "tests/auth0-live.cjs",
+      "tools/build/api-auth0.cjs",
+      "electron/library-manager.ts",
+      "src/shared/integration.ts",
+      "src/core/catalog.ts",
+      "src/components/LibraryManager.tsx",
+      "src/components/ServerLibrary.tsx",
+      "server/src/catalog.php",
+      "server/src/library-manager.php",
+      "server/public/manager-api/index.php",
+      "server/public/manager-api/.htaccess",
+      "server/database/migrations/004_library_catalog.sql",
+      "server/database/rollback/004_library_catalog.sql",
+      "server/database/migrations/005_catalog_leaderboards.sql",
+      "server/database/rollback/005_catalog_leaderboards.sql",
+      "tests/catalog.test.ts",
+      "tests/library-manager.test.ts",
+      "tests/library-integration.cjs",
+      "tests/library-integration-desktop.cjs",
+      "tools/build/manager-stage.cjs",
+      "server/src/google-config.php",
+      "server/config.google.example.php",
+      "server/tests/google.php",
+      "tests/google-live.cjs",
+      "tools/build/api-google.cjs"
     ],
     "commands": [
       "dev",
@@ -292,7 +331,17 @@
       "handoff",
       "test:midi",
       "test:game",
-      "test:metadata"
+      "test:metadata",
+      "test:play-layout",
+      "api:auth0:check",
+      "api:dev:auth0",
+      "test:auth0:live",
+      "manager:stage",
+      "test:library-integration",
+      "test:library-integration:desktop",
+      "api:google:check",
+      "api:dev:google",
+      "test:google:live"
     ],
     "versionTargets": [
       "package.json",
@@ -301,7 +350,14 @@
       "server/composer.json",
       "installer/lanes.iss"
     ],
-    "localJson": ["settings", "library", "playlists", "profile", "runs"],
+    "localJson": [
+      "settings",
+      "library",
+      "playlists",
+      "profile",
+      "runs",
+      "catalog"
+    ],
     "externalAcceptance": [
       "Real organization OIDC",
       "Production MySQL/Apache deployment and restore",

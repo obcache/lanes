@@ -18,14 +18,17 @@ const initial = {
   playlists: { schemaVersion: 1, playlists: [] },
   profile: fallbackProfile,
   runs: { schemaVersion: 1, runs: [] },
+  catalog: { schemaVersion: 1, entries: [] },
 };
 export async function readStore<T>(name: StoreName): Promise<T> {
   const raw = window.lanes
     ? await window.lanes.read(name)
     : JSON.parse(localStorage.getItem(`lanes.${name}`) || "null");
   const fallback = structuredClone(initial[name]);
-  if (name === "settings" && !window.lanes && location.port !== "5173")
-    (fallback as Settings).apiUrl = `${location.origin}/api`;
+  if (name === "settings" && !window.lanes && location.port !== "5173") {
+    const basePath = location.pathname.replace(/\/index\.html$|\/$/, "");
+    (fallback as Settings).apiUrl = `${location.origin}${basePath}/api`;
+  }
   return schemas[name].parse(raw ?? fallback) as T;
 }
 export async function writeStore(name: StoreName, value: unknown) {
@@ -68,6 +71,44 @@ export async function saveAudio(id: string, bytes: ArrayBuffer) {
   });
   db.close();
 }
+export async function downloadCatalogAudio(apiUrl: string, id: string) {
+  if (!/^[a-f0-9]{64}$/.test(id)) throw Error("Invalid audio ID.");
+  if (window.lanes) return window.lanes.catalogAudio(id);
+  const response = await fetch(
+    `${apiUrl.replace(/\/$/, "")}/catalog/${id}/audio`,
+    {
+      credentials: "include",
+      redirect: "error",
+      signal: AbortSignal.timeout(120000),
+    },
+  );
+  if (!response.ok || !response.body)
+    throw Error(`Audio download failed (${response.status}).`);
+  const reader = response.body.getReader(),
+    chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 100 * 1024 * 1024)
+        throw Error("Audio download exceeds 100 MB.");
+      chunks.push(part.value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  if (!size || (await hash(bytes.buffer)) !== id)
+    throw Error("Audio checksum mismatch. Song was not installed.");
+  await saveAudio(id, bytes.buffer);
+}
 export async function getAudio(id: string) {
   if (window.lanes) {
     const response = await fetch(await window.lanes.audioUrl(id));
@@ -86,6 +127,21 @@ export async function getAudio(id: string) {
   });
   db.close();
   return blob.arrayBuffer();
+}
+export async function removeCatalogAudio(id: string) {
+  if (id.startsWith("demo-")) return;
+  if (window.lanes) return window.lanes.removeCatalogAudio(id);
+  const db = await database();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 export async function hash(value: ArrayBuffer | string) {
   const bytes =

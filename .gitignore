@@ -14,3 +14,11 @@ test-results/
 tools/project-mgmt/.codex-bundle/
 tools/project-mgmt/chat-handoffs/
 docs/handoffs/handoff-*.md
+
+# Auth0 credentials
+.env.local
+
+.auth0-mcp-state.json
+
+.auth0-mcp-writes.log
+.auth0-setup.json

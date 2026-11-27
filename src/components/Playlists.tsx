@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Play, ListMusic, ArrowUp, ArrowDown, X } from "lucide-react";
 import type { Playlist, Track } from "../shared/model";
 import { Cover, formatTime, Heading } from "./ui";
+import { ManagerButton } from "./LibraryManager";
 export default function Playlists({
   playlists,
   tracks,
@@ -21,14 +22,17 @@ export default function Playlists({
     onChange(playlists.map((x) => (x.id === p.id ? p : x)));
   }
   return (
-    <main className="full-page">
+    <main className="full-page" data-manager-page="playlists">
       <Heading
         title="Your playlists"
         description="Build a set. Find your pace."
         action={
-          <button className="primary" onClick={() => setCreate(!create)}>
-            <Plus size={18} /> New playlist
-          </button>
+          <div className="heading-actions">
+            <ManagerButton page="playlists" />
+            <button className="primary" onClick={() => setCreate(!create)}>
+              <Plus size={18} /> New playlist
+            </button>
+          </div>
         }
       />
       {create ? (

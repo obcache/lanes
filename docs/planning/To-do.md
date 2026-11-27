@@ -2,7 +2,12 @@
 
 ## Current Objective
 
-- [ ] Expand the gameplay viewport with a right-side status panel, per-song timed lyrics on the left, and a pinnable navbar that can auto-hide during play.
+- [x] Integrate the external Library Manager: installed detection, contextual desktop/web launch, prompted verified download and silent install, player catalog notice and multiselect sync, provenance/removal rules and server-catalog leaderboards. Rebuild and verify the combined distribution; deploy/apply migrations separately.
+
+- [x] Switch authentication to Google OAuth with database-managed access control; support subpath URL deployments (https://sorryneedboost.com/lanes/public), verify live Google discovery/login redirect, and prepare deployable server configuration.
+- [x] Provision Auth0 using its MCP onboarding/quickstart tools; adapt the existing PHP OIDC gateway, add a LANES-only group-claim Action and verify the real provider redirect without exposing server credentials.
+
+- [x] Expand the gameplay viewport with a right-side status panel, per-song timed lyrics on the left, and a pinnable navbar that can auto-hide during play.
 
 - [x] Fix large theme artwork and projected lane previews; import/edit song tags, album art and personal bests; add synced profile pictures and rebuild/verify artifacts.
 
@@ -12,15 +17,16 @@
 
 ## Next Gameplay Work
 
-- [ ] Move the information and controls currently above and below the lanes into a new right-side panel, including score, combo, accuracy, other stats, and the timeline/playhead. Let the lanes use as much of the viewport height as possible; preserve perspective, input alignment and resizing behavior.
-- [ ] Add per-song import, replacement and removal of timestamped .lrc and .srt lyrics. Store the lyrics with the local library data, outside MySQL. Show a lyric column to the left of the lanes, scrolling downward with the current line highlighted in the middle; synchronize it to the song clock through pause, resume and retry. Handle missing or malformed timestamps clearly.
-- [ ] Add a pin/unpin control to the left navbar in play mode. When unpinned, slide it out of view and reveal it when the pointer approaches the left edge (approximately x <= 60 px); allow pinning while open or re-collapse after the pointer leaves. Persist the preference in local settings JSON, retain accessible navigation, and keep normal navbar behavior outside play mode.
-- [ ] Verify the combined layout at supported window sizes, lyric timing/import and local persistence, and navbar reveal/pin/re-collapse behavior before marking these gameplay tasks delivered.
+- [x] Move the information and controls currently above and below the lanes into a new right-side panel, including score, combo, accuracy, other stats, and the timeline/playhead. Let the lanes use as much of the viewport height as possible; preserve perspective, input alignment and resizing behavior.
+- [x] Add per-song import, replacement and removal of timestamped .lrc and .srt lyrics. Store the lyrics with the local library data, outside MySQL. Show a lyric column to the left of the lanes, scrolling downward with the current line highlighted in the middle; synchronize it to the song clock through pause, resume and retry. Handle missing or malformed timestamps clearly.
+- [x] Add a pin/unpin control to the left navbar in play mode. When unpinned, slide it out of view and reveal it when the pointer approaches the left edge (approximately x <= 60 px); allow pinning while open or re-collapse after the pointer leaves. Persist the preference in local settings JSON, retain accessible navigation, and keep normal navbar behavior outside play mode.
+- [x] Verify the combined layout at supported window sizes, lyric timing/import and local persistence, and navbar reveal/pin/re-collapse behavior before marking these gameplay tasks delivered.
 
 ## Next Actions
 
-- [ ] Configure the operator's real organization OIDC issuer/client/group claims and MySQL/MariaDB database outside artifacts.
-- [ ] Apply migrations 001 → 002 → 003 on a fresh server (only unapplied versions on existing servers; schema 2 needs 003); validate Apache routing, browser/desktop login, all four profile images, automatic stats and chart-specific boards.
+- [ ] Deploy the combined Google-authenticated API, manager web UI and manager installer/manifest from dist/server; apply the companion's migration 004 once and game migration 005 after backup. Verify authenticated player sync, admin catalog publishing, Apache subpath links/downloads and canonical boards on production MySQL. See docs/developer/library-manager.md.
+- [ ] Verify the configured Google OAuth credentials and database-managed player/admin assignments on the live service; the earlier Auth0 activation plan is superseded by the recorded Google change.
+- [ ] Apply migrations 001 → 005 on a fresh server (only unapplied versions on existing servers); validate profile images, statistics and catalog boards alongside browser/desktop sign-in.
 - [ ] Run manual physical-MIDI calibration and musical chart-quality checks across genres and variable tempo.
 - [ ] Validate backup/restore on the actual MySQL/MariaDB deployment runtime.
 - [ ] Choose a signing/distribution policy before public release; builds are currently unsigned.
@@ -37,7 +43,9 @@
 - [x] Profile image customization and authenticated PHP upload/download, with private storage and raster validation.
 - [x] Held-note analysis/scoring and explicit legacy-map upgrades; local perspective lane-length slider; independent app-background/lane-texture/theme uploads with server migration 002.
 - [x] Large-theme regression reproduced/fixed; previews share actual lane-texture projection; local song-tag/album-art import and editor, current-chart personal bests, profile pictures with migration 003.
+- [x] Full-height highway with right-side HUD, local timed LRC/SRT lyrics and play-mode navbar auto-hide/pinning; browser/native persistence, clock continuity and responsive workflows verified.
 - [x] OIDC library integration, group-derived roles, main-process token handling and one-use PKCE login exchange.
+- [x] Auth0 application/callbacks and scoped login Action provisioned; ignored server credentials, environment adapter and actual Auth0 discovery/PKCE/Universal Login smoke verified. Public activation remains above.
 - [x] Shared chart/run/stat schema, computed-score validation, idempotency, ownership and best-score boards.
 - [x] Unit/domain, HTTP fixture, browser workflow and packaged desktop tests.
 - [x] Real build/package scripts, Windows icons/installer, explicit migration/rollback and deployment docs.
@@ -48,12 +56,12 @@
 ## Backlog
 
 - [ ] Improve generated charts with human playtest evidence; preserve existing maps and compatibility versions.
-- [ ] Consider an authored-chart/editor workflow and a server-authoritative competitive mode if requested.
+- [ ] Accept actual prompted silent installation in a disposable Windows user profile; the existing installed manager was preserved during automated checks.
 - [ ] Consider pending-run retry management and optional artwork retention cleanup if online operation requires them.
 
 ## Risks and Decisions
 
-- Online deployment needs real credentials/provider/hosting; none were supplied or created. See `docs/developer/deployment.md`.
+- Online activation uses the previously configured Google service and database roles. This integration prepared artifacts without modifying the live host or database. See `docs/developer/library-manager.md`.
 - Automatic transcription is heuristic and tempo estimates can be ambiguous. Generated map accuracy must be judged by listening/playtesting.
 - Community scores are unverified client claims. Server consistency checks do not establish anti-cheat authority.
 - Browser preview uses browser storage. The Windows app uses actual JSON files under userData; filesystem/device state never enters MySQL.

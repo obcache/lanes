@@ -4,8 +4,13 @@ import { TrackSchema, type Track } from "../shared/model";
 import { getAudio } from "../core/storage";
 import { readAudioMetadata } from "../core/metadata";
 import { readImage } from "../core/images";
+import { readLyrics } from "../core/lyrics";
 import { Cover } from "./ui";
-export type TrackPatch = Pick<Track, "title" | "artist" | "metadata">;
+import { ManagerButton } from "./LibraryManager";
+export type TrackPatch = Pick<
+  Track,
+  "title" | "artist" | "metadata" | "lyrics"
+>;
 export default function TrackEditor({
   track,
   onSave,
@@ -19,10 +24,25 @@ export default function TrackEditor({
       title: track.title,
       artist: track.artist,
       metadata: { ...track.metadata },
+      lyrics: track.lyrics ?? null,
     })),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    input = useRef<HTMLInputElement>(null);
+    input = useRef<HTMLInputElement>(null),
+    lyricInput = useRef<HTMLInputElement>(null);
+  async function lyrics(file?: File) {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const lyrics = await readLyrics(file);
+      setDraft((d) => ({ ...d, lyrics }));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   const change = (
     key: keyof Track["metadata"],
     value: string | number | null,
@@ -68,6 +88,8 @@ export default function TrackEditor({
   return (
     <form
       className="metadata-editor settings-section"
+      data-manager-page="library"
+      data-manager-track={track.id}
       aria-label="Song metadata editor"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -95,6 +117,7 @@ export default function TrackEditor({
             title: parsed.data.title,
             artist: parsed.data.artist,
             metadata: parsed.data.metadata,
+            lyrics: parsed.data.lyrics,
           });
           onClose();
         } catch (error) {
@@ -104,6 +127,7 @@ export default function TrackEditor({
         }
       }}
     >
+      <ManagerButton page="library" track={track.id} />
       <div className="section-heading">
         <div>
           <h2>Edit song metadata</h2>
@@ -266,6 +290,49 @@ export default function TrackEditor({
           />
         </label>
       </fieldset>
+      <div className="song-lyrics-editor">
+        <h3>Timed lyrics</h3>
+        <p>
+          {draft.lyrics
+            ? `${draft.lyrics.fileName} · ${draft.lyrics.cues.length} timed lines`
+            : "Import an .lrc or .srt file for lyrics beside the lanes."}
+        </p>
+        <div className="button-row">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => lyricInput.current?.click()}
+          >
+            <Upload size={16} />{" "}
+            {draft.lyrics ? "Replace lyrics" : "Import lyrics"}
+          </button>
+          {draft.lyrics ? (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => setDraft((d) => ({ ...d, lyrics: null }))}
+            >
+              Remove lyrics
+            </button>
+          ) : null}
+        </div>
+        <small>
+          UTF-8 text, up to 1 MB. Choose Save metadata to keep changes locally.
+        </small>
+        <input
+          ref={lyricInput}
+          hidden
+          type="file"
+          accept=".lrc,.srt"
+          aria-label="Import timed lyrics"
+          onChange={(e) => {
+            void lyrics(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </div>
       {error ? <p role="alert">{error}</p> : null}
       <div className="button-row">
         <button className="primary" disabled={busy}>

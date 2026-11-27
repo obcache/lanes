@@ -20,6 +20,14 @@ import {
 } from "../src/shared/model";
 import { JsonStore } from "./store";
 import { allowMidiPermission } from "./midi-permission";
+import {
+  detectManager,
+  downloadVerified,
+  installManager,
+  launchManager,
+  managerArguments,
+} from "./library-manager";
+import { ManagerRequestSchema, managerWebUrl } from "../src/shared/integration";
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "lanes",
@@ -238,12 +246,88 @@ app.whenReady().then(async () => {
       throw Error("Invalid media ID");
     return `lanes://media/${id}`;
   });
+  handle("manager:status", async () => ({
+    installed: !!(await detectManager()),
+  }));
+  let managerPending = false;
+  handle("manager:open", async (raw: unknown) => {
+    const context = ManagerRequestSchema.parse(raw);
+    if (managerPending) throw Error("The library manager is already opening.");
+    managerPending = true;
+    try {
+      const apiUrl = (await settings()).apiUrl;
+      // Materialize the fixed JSON files before handing the read-only context over.
+      const executable =
+        (await detectManager()) ??
+        (await installManager(apiUrl, async (version, size) => {
+          const result = await dialog.showMessageBox(window, {
+            type: "question",
+            title: "Install LANES Library Manager?",
+            message: "Would you like to install LANES Library Manager?",
+            detail: `Version ${version} • ${Math.ceil(size / 1024 / 1024)} MB\nLANES will download and verify the installer from ${new URL(apiUrl).host}, install it quietly for your account, then open it.`,
+            buttons: ["Install and open", "Cancel"],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          });
+          return result.response === 0;
+        }));
+      if (!executable) return { launched: false };
+      await launchManager(executable, managerArguments(context, store.root));
+      return { launched: true };
+    } finally {
+      managerPending = false;
+    }
+  });
+  handle("manager:web", async (raw: unknown) => {
+    const url = managerWebUrl(
+      (await settings()).apiUrl,
+      ManagerRequestSchema.parse(raw),
+    );
+    await shell.openExternal(url);
+  });
+  handle("catalog:audio", async (id: unknown) => {
+    if (typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))
+      throw Error("Invalid catalog audio ID.");
+    const base = (await settings()).apiUrl;
+    if (!base) throw Error("Set the server URL in Settings.");
+    const temporary = path.join(
+      media,
+      `${id}.${randomBytes(8).toString("hex")}.download`,
+    );
+    try {
+      await downloadVerified(
+        `${base.replace(/\/$/, "")}/catalog/${id}/audio`,
+        temporary,
+        { sha256: id },
+        token && tokenServer === base
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+      );
+      await fs.rename(temporary, path.join(media, id));
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  });
+  handle("catalog:remove-audio", async (id: unknown) => {
+    if (typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))
+      throw Error("Invalid catalog audio ID.");
+    const library = await store.read("library"),
+      catalog = await store.read("catalog");
+    if (
+      !library ||
+      library.tracks.some((t) => t.id === id) ||
+      !catalog?.entries.some((e) => e.id === id && e.owned)
+    )
+      throw Error("This audio is still in use or is not a managed download.");
+    await fs.rm(path.join(media, id), { force: true });
+  });
   handle(
     "api:request",
     async (route: unknown, method: unknown, body?: unknown) => {
       if (
         typeof route !== "string" ||
-        !/^\/(profile|leaderboards|charts|runs|auth\/(login|logout))(\?[^#]*)?$/.test(
+        !/^\/(profile|catalog(?:\/(?:demo-[a-z]+|[a-f0-9]{64}))?|leaderboards|charts|runs|auth\/(login|logout))(\?[^#]*)?$/.test(
           route,
         ) ||
         typeof method !== "string" ||

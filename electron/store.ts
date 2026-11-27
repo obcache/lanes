@@ -13,6 +13,7 @@ export class JsonStore {
   async read<N extends StoreName>(
     name: N,
   ): Promise<z.infer<(typeof schemas)[N]> | null> {
+    await this.pending;
     try {
       return schemas[name].parse(
         JSON.parse(await fs.readFile(this.file(name), "utf8")),

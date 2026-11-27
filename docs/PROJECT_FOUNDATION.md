@@ -19,6 +19,8 @@ functionality. Scaffolding these decisions does not implement an application or 
 - layout: Task and form workflow
 - primarySurface: Choose from application functionality
 - overlays: Inline expand / collapse
+
+The server-library multiselect uses a modal dialog at the user's explicit request (2026-11-07).
 - chrome: Custom themed titlebar and window controls
 - scrollbars: Themed scrollbars and form controls
 - tray: No tray integration
@@ -35,9 +37,9 @@ functionality. Scaffolding these decisions does not implement an application or 
 ## Users and access
 
 - users: Multiple users, one organization
-- authentication: OpenID Connect / organization SSO
-- authorization: Groups assign roles
-- adminSetup: Assign admin through the identity provider
+- authentication: Google OAuth / OpenID Connect
+- authorization: Database-managed roles (`player`, `admin`)
+- adminSetup: Configured bootstrap admin or direct database assignment
 
 ## Verification
 
@@ -65,7 +67,7 @@ are foundation preferences; feature-specific behavior comes from the user reques
 
 MIDI support will be needed
 
-## Implemented Product and Ownership (2026-10-31)
+## Implemented Product and Ownership
 
 LANES is a five-lane rhythm game with local audio import, four generated difficulty
 maps (3/4/5/5 lanes), ordered playlists, keyboard/MIDI input, metronome calibration,
@@ -84,6 +86,11 @@ current chart/difficulty. Profile pictures replace account initials and can sync
 with the other profile assets. Full-resolution theme images use transient object
 URLs in CSS; previews and gameplay share projected lane-texture geometry.
 
+Gameplay now dedicates the viewport height to the lanes, with controls/stats/time
+on the right and optional per-song LRC/SRT lyrics on the left. Lyrics are local
+library data. A locally persisted navbar pin preference enables play-mode
+auto-hide, approximately 60-pixel left-edge reveal and keyboard/touch reopening.
+
 The shared MySQL/MariaDB storage selection applies to organization identities,
 uploaded-profile asset references, submitted chart metadata, runs and statistics.
 Library membership, playlists, calibration, MIDI/keyboard settings, workspace state,
@@ -91,15 +98,25 @@ and local media remain on the user's computer in versioned JSON and a managed me
 folder. This local ownership is an explicit user requirement, not a database fallback.
 
 The service is PHP 8.2+ on Apache with MySQL/MariaDB, using an established OIDC library
-and group-derived roles. The desktop uses a sandboxed preload and validated IPC;
+and database-managed player/admin roles. The desktop uses a sandboxed preload and validated IPC;
 tokens stay in main-process memory. The browser profile portal is built from the
 same React UI and uses localStorage/IndexedDB for browser-local preview data.
 
 Build outputs are dist/renderer, dist/server (public/ is its only document root),
 dist/LANES-win32-x64 and dist/installer. Local JSON, private server configuration,
 uploaded image storage and credentials live outside installed/shipped artifacts.
-No hosting, real IdP, production database or signing identity has been configured.
+Google OAuth is the selected OIDC provider. It handles pure authentication,
+while access control and roles are managed directly within the server MySQL database.
+The existing PHP gateway, PKCE verification, and desktop ticket exchange are preserved.
+Server credentials remain in private environment/configuration files outside public/.
+Operator acceptance consists of deploying Apache/MySQL/storage and verifying real-user sign-in.
 Community leaderboard consistency is enforced, but scores remain unverified.
+
+The external Library Manager has its own local workspace and JSON exchange. Its
+published server catalog defines available online songs and canonical note maps;
+downloads, playlists, provenance, edits and device preferences remain local JSON.
+Installer/web release artifacts are staged explicitly into dist/server. See
+docs/developer/library-manager.md for migration 004/005, ownership and deployment.
 
 ## Implementation Handoff
 

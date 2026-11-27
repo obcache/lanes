@@ -17,8 +17,8 @@
   "storage": "mysql",
   "users": "multi",
   "authentication": "oidc",
-  "authorization": "hybrid",
-  "adminSetup": "external",
+  "authorization": "roles",
+  "adminSetup": "database",
   "adminUsername": "admin",
   "deployment": "desktop",
   "packaging": "inno",
@@ -30,7 +30,9 @@
     "primarySurface": "Music library, track inspector, and playable five-lane highway",
     "serverStack": "PHP / Apache / MySQL-MariaDB",
     "localOwnership": "Versioned JSON for filesystem/device state; managed local media",
-    "sharedOwnership": "OIDC profiles, image references, chart registrations, submitted runs/statistics",
-    "status": "Implemented locally; external service configuration required"
+    "sharedOwnership": "Google identities and database roles, profile artwork, published server catalog and canonical maps, submitted runs/statistics",
+    "oidcProvider": "Google OAuth via PHP OIDC gateway (openid, profile, email); database-managed access control",
+    "status": "Implemented locally; ready for server deployment",
+    "catalogOverlay": "Modal multiselect explicitly requested by user on 2026-11-07; other settings retain inline controls"
   }
 }

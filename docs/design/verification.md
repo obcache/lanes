@@ -91,3 +91,20 @@ large images/reload, malformed-theme fallback, game cover, avatar/reset and mobi
 fit, asserting no console/framework errors. Packaged tests verify worker chunks,
 large-theme decoding and actual JSON persistence under native CSP. Evidence files
 are listed in the testing guide and were inspected with view_image.
+
+## Gameplay layout and lyrics — 2026-11-01
+
+The user's follow-up intentionally moves the HUD to the right to free lane height.
+Reviewed 1440x950, 1024x768 and 390x844 screenshots: the highway runs from just below
+the custom titlebar to just above the statusbar. Lyrics occupy the left column,
+with upcoming lines above the centered highlighted current line and past lines
+moving down. The navbar overlays that column while revealed and otherwise frees
+the width. The keyboard/touch reveal control remains reachable. Corrected the
+gameplay stat font to the bundled Manrope face after reviewing the first layout.
+
+Browser test:play-layout verifies timing, drafts, gaps, pause/retry, pinning and
+local persistence; native desktop evidence also shows the perspective highway,
+lyrics and side panel together under CSP. Synthetic native theme noise is a prior
+large-image regression fixture, not production artwork. Inspected OS-temp
+lanes-play-{desktop,1024,390}.png and lanes-desktop-game.png, plus the active canvas
+client's screenshot/text. No new generated art or screenshot assets are shipped.

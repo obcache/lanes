@@ -86,13 +86,11 @@ const { toneWav } = require("./fixtures/audio.cjs");
     })
       .png()
       .toBuffer();
-    await p
-      .getByLabel("Upload theme", { exact: true })
-      .setInputFiles({
-        name: "large-theme.png",
-        mimeType: "image/png",
-        buffer: largeTheme,
-      });
+    await p.getByLabel("Upload theme", { exact: true }).setInputFiles({
+      name: "large-theme.png",
+      mimeType: "image/png",
+      buffer: largeTheme,
+    });
     await waitStore(
       "profile",
       (p) =>
@@ -134,13 +132,11 @@ const { toneWav } = require("./fixtures/audio.cjs");
     })
       .png()
       .toBuffer();
-    await p
-      .getByLabel("Import music files", { exact: true })
-      .setInputFiles({
-        name: "native-tags.wav",
-        mimeType: "audio/wav",
-        buffer: toneWav({ cover }),
-      });
+    await p.getByLabel("Import music files", { exact: true }).setInputFiles({
+      name: "native-tags.wav",
+      mimeType: "audio/wav",
+      buffer: toneWav({ cover }),
+    });
     await button("Select Tagged Current").waitFor({ timeout: 30000 });
     await waitStore("library", (p) =>
       p.tracks.some(
@@ -155,6 +151,20 @@ const { toneWav } = require("./fixtures/audio.cjs");
       path: path.join(os.tmpdir(), "lanes-desktop-metadata.png"),
     });
     await button("Select Glass Current").click();
+    await button("Edit metadata").click();
+    await p.getByLabel("Import timed lyrics").setInputFiles({
+      name: "native.lrc",
+      mimeType: "text/plain",
+      buffer: Buffer.from("[00:01]Native lyric line\n[00:09]Next phrase"),
+    });
+    await p.getByText("native.lrc · 2 timed lines", { exact: true }).waitFor();
+    await button("Save metadata").click();
+    await waitStore(
+      "library",
+      (s) =>
+        s.tracks.find((t) => t.id === "demo-glass")?.lyrics?.fileName ===
+        "native.lrc",
+    );
     await button("Beginner").click();
     await button("Play track").click();
     await p.locator(".game-stats").waitFor();
@@ -180,6 +190,28 @@ const { toneWav } = require("./fixtures/audio.cjs");
     );
     await button("Pause").click();
     await button("Resume").waitFor();
+    await p
+      .locator(".lyric-line.current")
+      .filter({ hasText: "Native lyric line" })
+      .waitFor();
+    const beforePin = await p.evaluate(() =>
+      JSON.parse(window.render_game_to_text()),
+    );
+    await button("Unpin navigation").click();
+    await p.mouse.move(1300, 600);
+    await waitStore("settings", (s) => s.playNavPinned === false);
+    await p.waitForTimeout(250);
+    assert.equal(
+      (await p.evaluate(() => JSON.parse(window.render_game_to_text()))).time,
+      beforePin.time,
+    );
+    assert.ok(
+      (await p.locator(".highway-container").boundingBox()).height > 850,
+    );
+    await p.mouse.move(40, 400);
+    await p.locator(".nav-open").waitFor();
+    await button("Pin navigation").waitFor();
+    await p.mouse.move(1300, 600);
     await p.screenshot({
       path: path.join(os.tmpdir(), "lanes-desktop-game.png"),
     });
@@ -210,6 +242,27 @@ const { toneWav } = require("./fixtures/audio.cjs");
     );
     assert.equal(
       await next.evaluate(
+        async () => (await window.lanes.read("settings")).playNavPinned,
+      ),
+      false,
+    );
+    assert.equal(
+      await next.evaluate(
+        async () =>
+          (await window.lanes.read("library")).tracks.find(
+            (t) => t.id === "demo-glass",
+          ).lyrics.fileName,
+      ),
+      "native.lrc",
+    );
+    assert.equal(
+      JSON.parse(
+        await fs.readFile(path.join(temp, "library.json"), "utf8"),
+      ).tracks.find((t) => t.id === "demo-glass").lyrics.cues[0].text,
+      "Native lyric line",
+    );
+    assert.equal(
+      await next.evaluate(
         async () => (await window.lanes.read("profile")).theme,
       ),
       profile.theme,
@@ -231,7 +284,7 @@ const { toneWav } = require("./fixtures/audio.cjs");
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS packaged Windows startup/preload/IPC; large theme actually decodes; metadata worker/ID3/art import; avatar and JSON restart persistence; timed keyboard holds/perspective; CSP and clean console.",
+      "PASS packaged Windows startup/preload/IPC; large theme actually decodes; metadata worker/ID3/art import; avatar/lyrics/navbar JSON restart persistence; full-height HUD, timed lyrics and navbar without audio reset; keyboard holds/perspective; CSP and clean console.",
     );
   } finally {
     if (app) await app.close();

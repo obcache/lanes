@@ -5,9 +5,21 @@ require_once __DIR__ . "/domain.php";
 function config(): array
 {
     $file = getenv("LANES_CONFIG");
+    if (!is_string($file) || !is_file($file)) {
+        foreach ([
+            dirname(__DIR__) . "/config.local.php",
+            dirname(__DIR__) . "/config.google.php",
+            dirname(__DIR__) . "/config.php",
+        ] as $candidate) {
+            if (is_file($candidate)) {
+                $file = $candidate;
+                break;
+            }
+        }
+    }
     requireThat(
         is_string($file) && is_file($file),
-        "The server has not been configured.",
+        "The server has not been configured. Set LANES_CONFIG or provide config.local.php.",
         503,
     );
     $config = require $file;

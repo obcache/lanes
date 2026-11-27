@@ -6,14 +6,18 @@ import {
   type Track,
   type Difficulty,
 } from "../shared/model";
-import { api, hash } from "../core/storage";
+import { api } from "../core/storage";
 import { DifficultyPicker, Heading } from "./ui";
 export default function Leaderboards({
   settings,
   tracks,
+  catalogError,
+  onRefresh,
 }: {
   settings: Settings;
   tracks: Track[];
+  catalogError: string;
+  onRefresh: () => Promise<void>;
 }) {
   const [track, setTrack] = useState(tracks[0]?.id || ""),
     [difficulty, setDifficulty] = useState<Difficulty>(settings.difficulty),
@@ -21,6 +25,9 @@ export default function Leaderboards({
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [reload, setReload] = useState(0);
+  const selectedTrack = tracks.some((t) => t.id === track)
+    ? track
+    : tracks[0]?.id || "";
   useEffect(() => {
     let canceled = false;
     setError("");
@@ -30,18 +37,15 @@ export default function Leaderboards({
       return;
     }
     setLoading(true);
-    const selected = tracks.find((t) => t.id === track);
+    const selected = tracks.find((t) => t.id === selectedTrack);
     if (!selected) {
       setLoading(false);
       return;
     }
-    hash(JSON.stringify(selected.charts[difficulty]))
-      .then((chartHash) =>
-        api(
-          settings.apiUrl,
-          `/leaderboards?track=${encodeURIComponent(track)}&difficulty=${difficulties.includes(difficulty) ? difficulty : "expert"}&chartHash=${chartHash}`,
-        ),
-      )
+    api(
+      settings.apiUrl,
+      `/leaderboards?track=${encodeURIComponent(selectedTrack)}&difficulty=${difficulties.includes(difficulty) ? difficulty : "expert"}`,
+    )
       .then((data) => {
         if (!canceled) setRows(data.entries);
       })
@@ -54,14 +58,20 @@ export default function Leaderboards({
     return () => {
       canceled = true;
     };
-  }, [track, difficulty, settings.apiUrl, reload, tracks]);
+  }, [selectedTrack, difficulty, settings.apiUrl, reload, tracks]);
   return (
     <main className="full-page">
       <Heading
         title="Find your place."
-        description="One track. A thousand ways to feel it."
+        description="Published server songs. One shared set of note maps."
         action={
-          <button className="secondary" onClick={() => setReload((n) => n + 1)}>
+          <button
+            className="secondary"
+            onClick={() => {
+              void onRefresh();
+              setReload((n) => n + 1);
+            }}
+          >
             <RefreshCw size={16} /> Refresh
           </button>
         }
@@ -69,7 +79,15 @@ export default function Leaderboards({
       <div className="leaderboard-filters">
         <label>
           Track
-          <select value={track} onChange={(e) => setTrack(e.target.value)}>
+          <select
+            value={selectedTrack}
+            onChange={(e) => setTrack(e.target.value)}
+            aria-label="Leaderboard track"
+            disabled={!tracks.length}
+          >
+            {!tracks.length ? (
+              <option value="">No published songs</option>
+            ) : null}
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.title}
@@ -79,14 +97,20 @@ export default function Leaderboards({
         </label>
         <DifficultyPicker value={difficulty} onChange={setDifficulty} />
       </div>
-      {error ? (
+      {error || catalogError ? (
         <div className="empty-state">
           <WifiOff size={38} />
           <h2>Meet you online.</h2>
-          <p role="status">{error}</p>
+          <p role="status">{error || catalogError}</p>
         </div>
       ) : loading ? (
         <p role="status">Loading leaderboard…</p>
+      ) : !tracks.length ? (
+        <div className="empty-state">
+          <Trophy size={38} />
+          <h2>The server library is empty.</h2>
+          <p>An administrator can publish songs from Library Manager.</p>
+        </div>
       ) : !rows.length ? (
         <div className="empty-state">
           <Trophy size={38} />

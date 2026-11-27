@@ -95,14 +95,12 @@ function auth(string $route, \PDO $db, array $config): void
             "oidc_issuer",
             "oidc_client_id",
             "oidc_client_secret",
-            "player_group",
-            "admin_group",
         ]
         as $key
     ) {
         requireThat(
             !empty($config[$key]),
-            "Organization SSO has not been configured.",
+            "Authentication has not been configured.",
             503,
         );
     }
@@ -142,35 +140,56 @@ function auth(string $route, \PDO $db, array $config): void
         rtrim($config["base_url"], "/") . "/api/auth/callback",
     );
     $oidc->setCodeChallengeMethod("S256");
-    $oidc->addScope(["openid", "profile"]);
+    $oidc->addScope(["openid", "profile", "email"]);
     $oidc->authenticate();
     $claims = (array) $oidc->getVerifiedClaims();
     // Identity subjects are exact, case-sensitive values. Never normalize them.
     limitedText($claims["sub"] ?? null, 255);
     limitedText($claims["iss"] ?? null, 500);
-    $sub = $claims["sub"];
-    $issuer = $claims["iss"];
+    $sub = (string) ($claims["sub"] ?? "");
+    $issuer = (string) ($claims["iss"] ?? "");
+    requireThat($sub !== "" && $issuer !== "", "Invalid identity claims.", 401);
+
+    $validIssuer = rtrim($issuer, "/") === rtrim($config["oidc_issuer"], "/") ||
+        (rtrim($config["oidc_issuer"], "/") === "https://accounts.google.com" &&
+         rtrim($issuer, "/") === "accounts.google.com");
     requireThat(
-        rtrim($issuer, "/") === rtrim($config["oidc_issuer"], "/"),
+        $validIssuer,
         "Unexpected identity issuer.",
         403,
     );
-    $groups = $claims[$config["oidc_groups_claim"] ?? "groups"] ?? [];
-    $role = groupRole(is_array($groups) ? $groups : [], $config);
+
+    $email = (string) ($claims["email"] ?? "");
     $name = substr(
         (string) ($claims["name"] ??
-            ($claims["preferred_username"] ?? "Player")),
+            ($claims["preferred_username"] ?? ($email !== "" ? strstr($email, "@", true) : "Player"))),
         0,
         60,
     );
+    if ($name === "") {
+        $name = "Player";
+    }
+
     $user = query($db, "SELECT * FROM users WHERE issuer=? AND subject=?", [
         $issuer,
         $sub,
     ])->fetch();
+
     if ($user) {
-        query($db, "UPDATE users SET role=? WHERE id=?", [$role, $user["id"]]);
         $userId = $user["id"];
+        if ($name !== "" && $user["display_name"] !== $name) {
+            query($db, "UPDATE users SET display_name=? WHERE id=?", [$name, $userId]);
+        }
     } else {
+        $initialAdmin = false;
+        if (!empty($config["initial_admin_email"]) && $email !== "") {
+            $initialAdmin = strcasecmp($config["initial_admin_email"], $email) === 0;
+        }
+        if (!$initialAdmin && !empty($config["initial_admin_subject"])) {
+            $initialAdmin = $config["initial_admin_subject"] === $sub;
+        }
+        $role = $initialAdmin ? "admin" : "player";
+
         $userId = bin2hex(random_bytes(16));
         query(
             $db,

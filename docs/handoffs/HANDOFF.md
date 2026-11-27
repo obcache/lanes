@@ -1,10 +1,10 @@
 # Project Handoff
 
-Generated: 2026-11-01T05:20:17.031Z
+Generated: 2026-11-08T00:09:06.277Z
 
 ## Summary
 
-Added the next requested gameplay work to docs/planning/To-do.md: right-side HUD/stats/timeline to maximize lane height, per-song local LRC/SRT lyrics scrolling downward on the left with centered active line, and a play-mode pinnable auto-hide navbar revealed near x <= 60 px. These tasks are planned and unchecked; no application/build/schema changes in this update. Planning/scaffold/diff checks pass. Previous metadata/artwork/avatar implementation and current dist remain as recorded in the completed dev-ledger entry; deploy migration 003 before updated API on schema 2. No deployment, commit or version bump.
+Completed companion Library Manager launch/install, contextual UI and subpath web links; player catalog discovery/default-all modal sync with verified audio and local provenance; canonical server catalog leaderboards, equivalent JSON and per-audio identity, legacy score preservation. Current provider is Google with DB roles; earlier uncommitted work preserved. Shared 004 copied unchanged and new 005 prepared; no production migration/deployment or real manager replacement. Manager 0.1.2 web/installer staged. Renderer/server/game/0.1.1 installer rebuilt; unit/API/browser/native/regression/game-client and final artifact/scaffold/diff checks pass. Next: deploy combined dist/server, apply only unapplied 004 then 005 after backup, verify production MySQL/Apache/Google and actual prompted silent install in disposable Windows profile. Read docs/developer/library-manager.md and newest ledger. No commit/bump/push.
 
 ## Current Branch
 
@@ -12,64 +12,91 @@ main
 
 ## Working Tree
 
-M README.md
+M .gitignore
+ M AGENTS.md
+ M README.md
  M docs/PROJECT_FOUNDATION.md
  M docs/design/verification.md
  M docs/dev-ledger.md
  M docs/developer/architecture.md
  M docs/developer/build.md
  M docs/developer/deployment.md
+ M docs/developer/handoff.md
  M docs/developer/testing.md
+ M docs/developer/versioning.md
  M docs/handoffs/HANDOFF.md
  M docs/manual-qa.md
  M docs/planning/To-do.md
  M docs/user/UserGuide.md
- M package-lock.json
+ M electron/main.ts
+ M electron/preload.ts
+ M electron/store.ts
  M package.json
  M progress.md
+ M server/public/.htaccess
  M server/public/api/index.php
+ M server/router-dist.php
+ M server/router.php
+ M server/src/auth.php
  M server/src/bootstrap.php
- M server/src/domain.php
- M server/tests/domain.php
  M server/tests/integration.php
  M src/App.tsx
  M src/components/Game.tsx
+ M src/components/Leaderboards.tsx
  M src/components/Library.tsx
+ M src/components/Playlists.tsx
  M src/components/Profile.tsx
- M src/components/Settings.tsx
- M src/components/ui.tsx
- M src/core/analysis.ts
- M src/core/demo.ts
- M src/core/midi.ts
+ M src/components/TrackEditor.tsx
  M src/core/storage.ts
  M src/shared/model.ts
  M src/styles.css
  M tests/desktop.cjs
- M tests/smoke.cjs
+ M tools/build/build.cjs
  M tools/build/check.cjs
+ M tools/project-mgmt/foundation.json
  M tools/project-mgmt/manifest.json
- M vite.config.mts
-?? server/database/migrations/002_theme.sql
-?? server/database/migrations/003_avatar.sql
-?? server/database/rollback/002_theme.sql
-?? server/database/rollback/003_avatar.sql
-?? src/components/TrackEditor.tsx
-?? src/core/highway.ts
-?? src/core/images.ts
-?? src/core/metadata-parser.ts
-?? src/core/metadata.ts
-?? src/core/metadata.worker.ts
-?? src/core/personal-bests.ts
-?? src/core/rhythm-engine.ts
-?? src/core/texture.ts
-?? tests/fixtures/
-?? tests/game-customization.cjs
-?? tests/holds.test.ts
-?? tests/metadata-workflow.cjs
-?? tests/metadata.test.ts
+?? docs/developer/auth0.md
+?? docs/developer/google-oauth.md
+?? docs/developer/library-manager.md
+?? electron/library-manager.ts
+?? server/.gitignore
+?? server/auth0/
+?? server/config.auth0.example.php
+?? server/config.google.example.php
+?? server/database/migrations/004_library_catalog.sql
+?? server/database/migrations/005_catalog_leaderboards.sql
+?? server/database/rollback/004_library_catalog.sql
+?? server/database/rollback/005_catalog_leaderboards.sql
+?? server/public/manager-api/
+?? server/public/sql-runner.php
+?? server/src/auth0-config.php
+?? server/src/catalog.php
+?? server/src/google-config.php
+?? server/src/library-manager.php
+?? server/tests/auth0.php
+?? server/tests/google.php
+?? src/components/LibraryManager.tsx
+?? src/components/Lyrics.tsx
+?? src/components/ServerLibrary.tsx
+?? src/core/catalog.ts
+?? src/core/lyrics.ts
+?? src/shared/integration.ts
+?? tests/auth0-action.test.cjs
+?? tests/auth0-live.cjs
+?? tests/catalog.test.ts
+?? tests/game-layout.cjs
+?? tests/google-live.cjs
+?? tests/library-integration-desktop.cjs
+?? tests/library-integration.cjs
+?? tests/library-manager.test.ts
+?? tests/lyrics.test.ts
+?? tools/build/api-auth0.cjs
+?? tools/build/api-google.cjs
+?? tools/build/manager-stage.cjs
 
 ## Recent Commits
 
+a8e9e89 release: checkpoint holds, customization, metadata and avatars at 0.1.1
 5b29b65 Add comprehensive tests for MIDI permission handling and recovery
 f93e560 chore: bootstrap project foundation
 
@@ -96,6 +123,8 @@ functionality. Scaffolding these decisions does not implement an application or 
 - layout: Task and form workflow
 - primarySurface: Choose from application functionality
 - overlays: Inline expand / collapse
+
+The server-library multiselect uses a modal dialog at the user's explicit request (2026-11-07).
 - chrome: Custom themed titlebar and window controls
 - scrollbars: Themed scrollbars and form controls
 - tray: No tray integration
@@ -112,9 +141,9 @@ functionality. Scaffolding these decisions does not implement an application or 
 ## Users and access
 
 - users: Multiple users, one organization
-- authentication: OpenID Connect / organization SSO
-- authorization: Groups assign roles
-- adminSetup: Assign admin through the identity provider
+- authentication: Google OAuth / OpenID Connect
+- authorization: Database-managed roles (`player`, `admin`)
+- adminSetup: Configured bootstrap admin or direct database assignment
 
 ## Verification
 
@@ -142,7 +171,7 @@ are foundation preferences; feature-specific behavior comes from the user reques
 
 MIDI support will be needed
 
-## Implemented Product and Ownership (2026-10-31)
+## Implemented Product and Ownership
 
 LANES is a five-lane rhythm game with local audio import, four generated difficulty
 maps (3/4/5/5 lanes), ordered playlists, keyboard/MIDI input, metronome calibration,
@@ -161,6 +190,11 @@ current chart/difficulty. Profile pictures replace account initials and can sync
 with the other profile assets. Full-resolution theme images use transient object
 URLs in CSS; previews and gameplay share projected lane-texture geometry.
 
+Gameplay now dedicates the viewport height to the lanes, with controls/stats/time
+on the right and optional per-song LRC/SRT lyrics on the left. Lyrics are local
+library data. A locally persisted navbar pin preference enables play-mode
+auto-hide, approximately 60-pixel left-edge reveal and keyboard/touch reopening.
+
 The shared MySQL/MariaDB storage selection applies to organization identities,
 uploaded-profile asset references, submitted chart metadata, runs and statistics.
 Library membership, playlists, calibration, MIDI/keyboard settings, workspace state,
@@ -168,15 +202,25 @@ and local media remain on the user's computer in versioned JSON and a managed me
 folder. This local ownership is an explicit user requirement, not a database fallback.
 
 The service is PHP 8.2+ on Apache with MySQL/MariaDB, using an established OIDC library
-and group-derived roles. The desktop uses a sandboxed preload and validated IPC;
+and database-managed player/admin roles. The desktop uses a sandboxed preload and validated IPC;
 tokens stay in main-process memory. The browser profile portal is built from the
 same React UI and uses localStorage/IndexedDB for browser-local preview data.
 
 Build outputs are dist/renderer, dist/server (public/ is its only document root),
 dist/LANES-win32-x64 and dist/installer. Local JSON, private server configuration,
 uploaded image storage and credentials live outside installed/shipped artifacts.
-No hosting, real IdP, production database or signing identity has been configured.
+Google OAuth is the selected OIDC provider. It handles pure authentication,
+while access control and roles are managed directly within the server MySQL database.
+The existing PHP gateway, PKCE verification, and desktop ticket exchange are preserved.
+Server credentials remain in private environment/configuration files outside public/.
+Operator acceptance consists of deploying Apache/MySQL/storage and verifying real-user sign-in.
 Community leaderboard consistency is enforced, but scores remain unverified.
+
+The external Library Manager has its own local workspace and JSON exchange. Its
+published server catalog defines available online songs and canonical note maps;
+downloads, playlists, provenance, edits and device preferences remain local JSON.
+Installer/web release artifacts are staged explicitly into dist/server. See
+docs/developer/library-manager.md for migration 004/005, ownership and deployment.
 
 ## Implementation Handoff
 
@@ -208,7 +252,12 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 
 ## Current Objective
 
-- [ ] Expand the gameplay viewport with a right-side status panel, per-song timed lyrics on the left, and a pinnable navbar that can auto-hide during play.
+- [x] Integrate the external Library Manager: installed detection, contextual desktop/web launch, prompted verified download and silent install, player catalog notice and multiselect sync, provenance/removal rules and server-catalog leaderboards. Rebuild and verify the combined distribution; deploy/apply migrations separately.
+
+- [x] Switch authentication to Google OAuth with database-managed access control; support subpath URL deployments (https://sorryneedboost.com/lanes/public), verify live Google discovery/login redirect, and prepare deployable server configuration.
+- [x] Provision Auth0 using its MCP onboarding/quickstart tools; adapt the existing PHP OIDC gateway, add a LANES-only group-claim Action and verify the real provider redirect without exposing server credentials.
+
+- [x] Expand the gameplay viewport with a right-side status panel, per-song timed lyrics on the left, and a pinnable navbar that can auto-hide during play.
 
 - [x] Fix large theme artwork and projected lane previews; import/edit song tags, album art and personal bests; add synced profile pictures and rebuild/verify artifacts.
 
@@ -218,15 +267,16 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 
 ## Next Gameplay Work
 
-- [ ] Move the information and controls currently above and below the lanes into a new right-side panel, including score, combo, accuracy, other stats, and the timeline/playhead. Let the lanes use as much of the viewport height as possible; preserve perspective, input alignment and resizing behavior.
-- [ ] Add per-song import, replacement and removal of timestamped .lrc and .srt lyrics. Store the lyrics with the local library data, outside MySQL. Show a lyric column to the left of the lanes, scrolling downward with the current line highlighted in the middle; synchronize it to the song clock through pause, resume and retry. Handle missing or malformed timestamps clearly.
-- [ ] Add a pin/unpin control to the left navbar in play mode. When unpinned, slide it out of view and reveal it when the pointer approaches the left edge (approximately x <= 60 px); allow pinning while open or re-collapse after the pointer leaves. Persist the preference in local settings JSON, retain accessible navigation, and keep normal navbar behavior outside play mode.
-- [ ] Verify the combined layout at supported window sizes, lyric timing/import and local persistence, and navbar reveal/pin/re-collapse behavior before marking these gameplay tasks delivered.
+- [x] Move the information and controls currently above and below the lanes into a new right-side panel, including score, combo, accuracy, other stats, and the timeline/playhead. Let the lanes use as much of the viewport height as possible; preserve perspective, input alignment and resizing behavior.
+- [x] Add per-song import, replacement and removal of timestamped .lrc and .srt lyrics. Store the lyrics with the local library data, outside MySQL. Show a lyric column to the left of the lanes, scrolling downward with the current line highlighted in the middle; synchronize it to the song clock through pause, resume and retry. Handle missing or malformed timestamps clearly.
+- [x] Add a pin/unpin control to the left navbar in play mode. When unpinned, slide it out of view and reveal it when the pointer approaches the left edge (approximately x <= 60 px); allow pinning while open or re-collapse after the pointer leaves. Persist the preference in local settings JSON, retain accessible navigation, and keep normal navbar behavior outside play mode.
+- [x] Verify the combined layout at supported window sizes, lyric timing/import and local persistence, and navbar reveal/pin/re-collapse behavior before marking these gameplay tasks delivered.
 
 ## Next Actions
 
-- [ ] Configure the operator's real organization OIDC issuer/client/group claims and MySQL/MariaDB database outside artifacts.
-- [ ] Apply migrations 001 → 002 → 003 on a fresh server (only unapplied versions on existing servers; schema 2 needs 003); validate Apache routing, browser/desktop login, all four profile images, automatic stats and chart-specific boards.
+- [ ] Deploy the combined Google-authenticated API, manager web UI and manager installer/manifest from dist/server; apply the companion's migration 004 once and game migration 005 after backup. Verify authenticated player sync, admin catalog publishing, Apache subpath links/downloads and canonical boards on production MySQL. See docs/developer/library-manager.md.
+- [ ] Verify the configured Google OAuth credentials and database-managed player/admin assignments on the live service; the earlier Auth0 activation plan is superseded by the recorded Google change.
+- [ ] Apply migrations 001 → 005 on a fresh server (only unapplied versions on existing servers); validate profile images, statistics and catalog boards alongside browser/desktop sign-in.
 - [ ] Run manual physical-MIDI calibration and musical chart-quality checks across genres and variable tempo.
 - [ ] Validate backup/restore on the actual MySQL/MariaDB deployment runtime.
 - [ ] Choose a signing/distribution policy before public release; builds are currently unsigned.
@@ -243,7 +293,9 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 - [x] Profile image customization and authenticated PHP upload/download, with private storage and raster validation.
 - [x] Held-note analysis/scoring and explicit legacy-map upgrades; local perspective lane-length slider; independent app-background/lane-texture/theme uploads with server migration 002.
 - [x] Large-theme regression reproduced/fixed; previews share actual lane-texture projection; local song-tag/album-art import and editor, current-chart personal bests, profile pictures with migration 003.
+- [x] Full-height highway with right-side HUD, local timed LRC/SRT lyrics and play-mode navbar auto-hide/pinning; browser/native persistence, clock continuity and responsive workflows verified.
 - [x] OIDC library integration, group-derived roles, main-process token handling and one-use PKCE login exchange.
+- [x] Auth0 application/callbacks and scoped login Action provisioned; ignored server credentials, environment adapter and actual Auth0 discovery/PKCE/Universal Login smoke verified. Public activation remains above.
 - [x] Shared chart/run/stat schema, computed-score validation, idempotency, ownership and best-score boards.
 - [x] Unit/domain, HTTP fixture, browser workflow and packaged desktop tests.
 - [x] Real build/package scripts, Windows icons/installer, explicit migration/rollback and deployment docs.
@@ -254,12 +306,12 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 ## Backlog
 
 - [ ] Improve generated charts with human playtest evidence; preserve existing maps and compatibility versions.
-- [ ] Consider an authored-chart/editor workflow and a server-authoritative competitive mode if requested.
+- [ ] Accept actual prompted silent installation in a disposable Windows user profile; the existing installed manager was preserved during automated checks.
 - [ ] Consider pending-run retry management and optional artwork retention cleanup if online operation requires them.
 
 ## Risks and Decisions
 
-- Online deployment needs real credentials/provider/hosting; none were supplied or created. See `docs/developer/deployment.md`.
+- Online activation uses the previously configured Google service and database roles. This integration prepared artifacts without modifying the live host or database. See `docs/developer/library-manager.md`.
 - Automatic transcription is heuristic and tempo estimates can be ambiguous. Generated map accuracy must be judged by listening/playtesting.
 - Community scores are unverified client claims. Server consistency checks do not establish anti-cheat authority.
 - Browser preview uses browser storage. The Windows app uses actual JSON files under userData; filesystem/device state never enters MySQL.

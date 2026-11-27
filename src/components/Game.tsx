@@ -15,6 +15,8 @@ import { getAudio, hash } from "../core/storage";
 import { synthesize } from "../core/demo";
 import { onMidi, onMidiDisconnect } from "../core/midi";
 import { Cover, colors, formatTime, keyLabel } from "./ui";
+import LyricsColumn from "./Lyrics";
+import { lyricPosition } from "../core/lyrics";
 type Engine = {
   ctx: AudioContext;
   buffer: AudioBuffer;
@@ -35,6 +37,8 @@ export default function Game({
   onExit,
   onComplete,
   onSync,
+  nextTitle,
+  onNext,
 }: {
   track: Track;
   settings: Settings;
@@ -42,6 +46,8 @@ export default function Game({
   onExit: () => void;
   onComplete: (run: Run) => Promise<void>;
   onSync: (run: Run) => Promise<void>;
+  nextTitle?: string;
+  onNext?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     engine = useRef<Engine | null>(null),
@@ -396,6 +402,20 @@ export default function Game({
         judgements: e ? Object.fromEntries(e.rhythm.judged) : {},
         heldLanes: e ? [...e.rhythm.inputs.values()] : [],
         laneLength: settings.laneLength,
+        lyrics: track.lyrics
+          ? (() => {
+              const position = lyricPosition(
+                track.lyrics.cues,
+                e ? current(e) : -2,
+              );
+              return {
+                ...position,
+                text: position.active
+                  ? track.lyrics.cues[position.index].text
+                  : "",
+              };
+            })()
+          : null,
         notes: chart.notes
           .filter(
             (n, i) =>
@@ -475,10 +495,25 @@ export default function Game({
       delete window.advanceTime;
       delete window.render_game_to_text;
     };
-  }, [track.id, settings, profile, retry]);
+  }, [
+    track,
+    settings.difficulty,
+    settings.offsetMs,
+    settings.volume,
+    settings.scrollSpeed,
+    settings.laneLength,
+    settings.keybinds,
+    settings.midiDevice,
+    settings.midiNotes,
+    settings.midiChannel,
+    profile.laneSkin,
+    retry,
+  ]);
   return (
-    <section className="game-view">
-      <div className="game-top">
+    <section
+      className={`game-view ${track.lyrics && !result && !state.error ? "has-lyrics" : ""}`}
+    >
+      <aside className="game-panel" aria-label="Gameplay controls and stats">
         <button className="text-button" onClick={onExit}>
           <ArrowLeft size={18} /> Library
         </button>
@@ -498,7 +533,38 @@ export default function Game({
           {state.paused ? <Play size={17} /> : <Pause size={17} />}{" "}
           {state.paused ? "Resume" : "Pause"}
         </button>
-      </div>
+        <div className="game-stats">
+          <div>
+            <span>SCORE</span>
+            <b>{state.score.toLocaleString()}</b>
+          </div>
+          <div>
+            <span>COMBO</span>
+            <b>{state.combo}×</b>
+          </div>
+          <div>
+            <span>ACCURACY</span>
+            <b>{state.accuracy}%</b>
+          </div>
+        </div>
+        <div className="game-progress">
+          <span>{formatTime(Math.max(0, state.time))}</span>
+          <progress
+            aria-label="Song progress"
+            value={Math.max(0, state.time)}
+            max={track.duration}
+          />
+          <span>{formatTime(track.duration)}</span>
+        </div>
+        <p className="game-help">
+          Hit at the lime line. Hold long notes until the tail. Esc to pause.
+        </p>
+        {nextTitle && onNext ? (
+          <button className="secondary next-track" onClick={onNext}>
+            Next track: {nextTitle}
+          </button>
+        ) : null}
+      </aside>
       {state.error ? (
         <div role="alert" className="empty-state">
           {state.error}
@@ -564,20 +630,9 @@ export default function Game({
         </div>
       ) : (
         <>
-          <div className="game-stats">
-            <div>
-              <span>SCORE</span>
-              <b>{state.score.toLocaleString()}</b>
-            </div>
-            <div>
-              <span>COMBO</span>
-              <b>{state.combo}×</b>
-            </div>
-            <div>
-              <span>ACCURACY</span>
-              <b>{state.accuracy}%</b>
-            </div>
-          </div>
+          {track.lyrics ? (
+            <LyricsColumn lyrics={track.lyrics} time={state.time} />
+          ) : null}
           <div className="highway-container">
             <canvas
               ref={canvas}
@@ -587,15 +642,6 @@ export default function Game({
               <div className="loading">Preparing audio…</div>
             ) : null}
           </div>
-          <div className="game-progress">
-            <span>{formatTime(Math.max(0, state.time))}</span>
-            <progress value={state.time} max={track.duration} />
-            <span>{formatTime(track.duration)}</span>
-          </div>
-          <p className="game-help">
-            Hit notes at the lime line · Hold long notes until the tail · Esc to
-            pause
-          </p>
         </>
       )}
     </section>

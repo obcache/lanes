@@ -17,6 +17,7 @@ import type {
   Run,
 } from "../shared/model";
 import TrackEditor, { type TrackPatch } from "./TrackEditor";
+import { ManagerButton } from "./LibraryManager";
 import { usePersonalBests } from "../core/personal-bests";
 import {
   Cover,
@@ -72,19 +73,22 @@ export default function Library({
   );
   const track = tracks.find((t) => t.id === selected) || tracks[0];
   return (
-    <div className="library-layout">
+    <div className="library-layout" data-manager-page="library">
       <main className="library-main">
         <Heading
           title="Your library"
           description="Your music. Your rhythm."
           action={
-            <button
-              className="primary"
-              disabled={!!busy}
-              onClick={() => input.current?.click()}
-            >
-              <Plus size={20} /> Import music
-            </button>
+            <div className="heading-actions">
+              <ManagerButton page="library" />
+              <button
+                className="primary"
+                disabled={!!busy}
+                onClick={() => input.current?.click()}
+              >
+                <Plus size={20} /> Import music
+              </button>
+            </div>
           }
         />
         <input
@@ -161,6 +165,7 @@ export default function Library({
             <div
               key={t.id}
               className={`track-row ${track?.id === t.id ? "active" : ""}`}
+              data-manager-track={t.id}
             >
               <button
                 className="track-select"
@@ -240,7 +245,7 @@ export default function Library({
           </span>
         </div>
       </main>
-      <aside className="track-detail">
+      <aside className="track-detail" data-manager-track={track?.id}>
         {track ? (
           <>
             <Cover track={track} large />

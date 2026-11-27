@@ -2,18 +2,18 @@
 
 ## Runtime layout
 
-The desktop app and PHP service are independent deployments. Build with `npm run api:dependencies`, `npm run package`, and `npm run package:installer`; run `npm run deploy:check` before delivery. No external host is configured or deployed by the build.
+The desktop app and PHP service are independent deployments. Build with `npm run api:dependencies`, `npm run manager:stage`, `npm run package`, and `npm run package:installer`; run `npm run deploy:check` before delivery. Staging uses the adjacent companion's built web UI and installer. See [Library Manager integration](library-manager.md) for its release manifest, source contract, migration 004/005 and rollback details. No external host is deployed by the build.
 
 Ship `dist/installer/LANES-<version>-Setup.exe` or the complete `dist/LANES-win32-x64/` directory to Windows users. User data lives outside the installation; uninstalling the app should preserve it. Sign the executable/installer with the organization's certificate before public release if required by its distribution policy.
 
-Upload the complete `dist/server/` tree to a private application directory and point Apache's DocumentRoot at **only** `dist/server/public/`. `src/`, `vendor/`, database scripts, and configuration examples must be outside the public root. PHP 8.2+, MySQL 8+ or MariaDB 10.6+, Apache mod_rewrite, and headers support are required. Enable `.htaccess` with the appropriate FileInfo/Options/Indexes overrides; `Options -Indexes` and `DirectoryIndex` must be permitted. The app expects its browser portal at `/` and API at `/api`; subdirectory hosting is not configured.
+Upload the complete `dist/server/` tree to a private application directory and expose **only** its `public/` directory. Keep `src/`, `vendor/`, database scripts and configuration outside the public root. PHP 8.2+, MySQL 8+ or MariaDB 10.6+, Apache mod_rewrite and headers support are required. Enable the directory's `.htaccess` overrides, including `Options -Indexes` and `DirectoryIndex`. Root and subdirectory hosting are supported; configure Google base_url and the app's API URL consistently. The shared web manager is at `<public-base>/manager/?page=server`; the manager API is `<public-base>/manager-api`.
 
 Enable PDO MySQL, curl, openssl, GD with PNG/JPEG/WebP support, mbstring, and fileinfo. Set request/body limits high enough for the bounded JSON artwork upload (API cap 30 MB; each of four images capped at 5 MB before base64) and PHP memory sufficient for a 4096×4096 image decode (256 MB recommended). The desktop resizes profile pictures, but the server still bounds and validates every client independently. HTTPS is required except for loopback development. Node is not needed on the PHP host.
 
 ## Database and private files
 
 1. Create an empty LANES database using utf8mb4 and a dedicated application account.
-2. Back up existing databases and private assets before deployment. For a fresh database apply `dist/server/database/migrations/001_initial.sql`, then `002_theme.sql`, then `003_avatar.sql`, each **once**, using phpMyAdmin, a DBA tool, or a migration-capable shell. Schema-1 databases need 002 and 003; schema-2 databases need only 003. Migration 003 adds nullable `users.avatar_asset` and records version 3. Check `schema_migrations` before applying; MySQL DDL commits independently. Deploy this API after the columns exist. Application startup never migrates automatically. Chart format 2 and local song metadata need no server-table rewrite.
+2. Back up the database and private assets. Apply migrations 001 through 005 in order on a fresh database, or only unapplied versions on an existing service. Migration 004 is shared with the companion manager and runs once; 005 adds canonical-board/source hashes and indexes while retaining historical runs. Check schema_migrations first; MySQL DDL commits independently. Deploy this API after its columns/tables exist. Startup never migrates automatically.
 3. Copy `server/config.example.php` to an absolute private path outside the document root and artifacts. Fill database connection values, canonical `base_url` (no trailing `/api`), identity-provider settings, and an external writable `storage_path`.
 4. Set Apache's `LANES_CONFIG` environment variable to that private filename. PHP reads this variable directly; it does not automatically load `.env` files. Ensure PHP's process can read the config and write private storage and session files. Keep database passwords and OIDC secrets out of the renderer, repository, and `dist/`.
 5. Restrict the runtime database user to the application tables. DDL privileges are only needed by the operator applying migrations.
@@ -22,19 +22,21 @@ Artwork is decoded and re-encoded to PNG, then stored by hash under the private 
 
 ## Organization OIDC
 
-Register a confidential web application with your identity provider. Its exact callback URI is `https://your-host/api/auth/callback`. Configure issuer, client ID, and client secret in the private PHP configuration. Use authorization-code flow with PKCE (the established Jumbojett library validates the provider response). The provider must include the configured array-valued group claim in the **ID token**. Group membership assigns `player` or `admin` at sign-in; all protected routes enforce a role on the server. There is no password bootstrap or username-based admin grant.
+Google OAuth is the selected identity provider; see [Google setup](google-oauth.md). The earlier Auth0 integration remains an archived alternative and is not the current authorization policy.
 
-Map `player_group` and `admin_group` to explicit organization groups. An arbitrary signed-in subject without either group receives 403. Subjects use case-sensitive exact identity values. Admins inherit player operations; there is no separate administrative UI in this version. Database users and token/session lifetimes must be considered when revoking access: local API tokens expire after eight hours, and roles refresh on the next SSO sign-in. Revoke existing API tokens/sessions through the operator's process for immediate revocation.
+Register the exact `<public-base>/api/auth/callback` URI in Google's web application configuration, including any hosting subpath. Set the private issuer/client credentials and canonical base_url. The established Jumbojett OIDC gateway validates authorization-code/PKCE responses. New Google identities receive the player role unless they match an explicitly configured initial administrator; returning users retain their database role. No renderer-side provider token or client secret is used.
+
+Manage player/admin assignments in MySQL using the existing operator workflow. Admins inherit player reads and can publish/remove catalog songs through the companion manager; all mutations enforce the database role. Protect bootstrap settings and use verified identity values. Revoke sessions/tokens through the operator's process when necessary; desktop tokens expire after eight hours.
 
 The desktop opens system-browser sign-in and listens only on a random `127.0.0.1` port. The PHP callback returns a 90-second one-use ticket bound to the desktop's S256 challenge and state. Only a verifier exchange returns the eight-hour opaque API token. The desktop holds this token in main-process memory; it is never persisted in local JSON or exposed through the preload. Browser users use HttpOnly SameSite=Lax cookies, with origin validation on writes. Browser portal and API must share an origin; cross-origin browser hosting is not enabled.
 
 ## Verify activation
 
 1. Confirm `/api/health` returns API version 1. This is a liveness check, not a database/auth readiness check.
-2. Sign in with a group-authorized account on the browser portal; save/load all four profile images and reset theme/avatar. Confirm an older client omitting those fields preserves them, and another account cannot read the picture.
+2. Sign in with a player account on the browser portal; save/load all four profile images and reset theme/avatar. Confirm an older client omitting those fields preserves them, and another account cannot read the picture.
 3. Set the desktop Settings API URL to `https://your-host/api` and sign in from Profile.
-4. Complete a practice track. Confirm the local result persists, the run syncs, profile server statistics increase, and the matching chart/difficulty board shows one best score.
-5. Verify an unassigned identity is refused, a forged token is refused, and repeat score submission is idempotent.
+4. Publish a controlled song/map as an administrator, sync it as a player and complete it. Confirm local results, server statistics and one-best-score boards. Private or older maps must remain local. Verify web manager links, missing-song selection and manager installer download from the deployed subpath.
+5. Verify player mutations and forged tokens are refused, repeated score submission is idempotent, and catalog revision/removal/restoration policies preserve personal copies.
 
 Actual MySQL deployment and provider login are external acceptance steps. Automated API integration tests use a temporary SQLite fixture, not a production database or real IdP. Community scores remain unverified client claims despite consistency, checksum, ownership, and rate checks. Do not treat these boards as an anti-cheat system.
 

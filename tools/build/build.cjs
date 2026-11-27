@@ -47,6 +47,8 @@ const sharp = require("sharp");
     "composer.json",
     "composer.lock",
     "config.example.php",
+    "config.google.example.php",
+    "config.auth0.example.php",
     "vendor",
   ]) {
     try {
@@ -62,6 +64,26 @@ const sharp = require("sharp");
     }
   }
   await fs.cp("dist/renderer", "dist/server/public", { recursive: true });
+  if (
+    await fs
+      .stat("build/library-manager-release/downloads/latest.json")
+      .catch(() => null)
+  ) {
+    await fs.cp(
+      "build/library-manager-release/downloads",
+      "dist/server/public/downloads/library-manager",
+      { recursive: true },
+    );
+    await fs.cp(
+      "build/library-manager-release/web",
+      "dist/server/public/manager",
+      { recursive: true },
+    );
+  } else {
+    console.warn(
+      "Companion web UI/installer not staged. Run npm run manager:stage before building the combined server distribution.",
+    );
+  }
   console.log(
     "Built renderer, isolated Electron bridge, icons, and server artifact in dist/.",
   );

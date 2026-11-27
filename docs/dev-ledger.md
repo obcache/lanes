@@ -39,6 +39,94 @@ Rollback Strategy
 
 ## Entries
 
+### [2026-11-07] Companion Library Manager and canonical catalog integration (Status: Complete)
+Author: Codex
+
+Summary
+- Reviewed root startup scaffold/current Google DB-role implementation and the adjacent lanes-llibMgr 0.1.2 launch/catalog/installer/deployment contracts. Preserved earlier uncommitted gameplay/Google changes. No companion checkout, real installed manager, registration, credentials or user library was modified.
+- Added installed detection via the manager's per-user protocol registration/conventional path, contextual detached launch with fixed JSON handoff and narrow sender-validated IPC, page/metadata buttons, titlebar/context menus and subpath-safe web links. Missing installs prompt before installer download/execution, validate release filename/size/SHA-256, reject redirects, execute bounded Inno silent/no-restart options and re-detect. Runtime prompt cancellation is tested; real installation remains a disposable-account acceptance item.
+- Added quiet player discovery, an accessible modal with all missing songs checked and optional differing maps unchecked, checked audio/revision downloads and safe partial retry. Local catalog.json stores source/revision/ownership/fingerprint; untouched owned copies follow updates/removal policy, edits/personal imports/history remain, failed snapshots never imply deletion. Cross-server reuse clears conflicting ownership. Serialized library mutations include manager JSON-return imports, which default absent provenance to personal ownership.
+- Brought the companion's catalog extension and migration/rollback 004 into the main server unchanged. The new game migration/rollback 005 adds nullable catalog/source hashes and indexes without removing score history. Authenticated game catalog routes and the manager share one table. The game rechecks one song's revision after audio transfer. Boards list only current published songs/maps; registration/run validation rejects private/stale maps. Server-side normalized fingerprints merge equivalent JSON; audio-scoped registration keys avoid collisions between songs with identical patterns. Matching legacy records are revalidated before historical runs enter canonical boards.
+- manager:stage stages the actual companion 0.1.2 installer and public web UI into ignored build inputs; combined builds include public downloads/manifest and web manager. deploy:check verifies release size/checksum and required routes/migrations. No runtime dependency was added, no release version bump/commit/push or production deployment was requested. LANES remains 0.1.1; the companion's version stays independent.
+
+Validation
+- npm test: 36 TypeScript tests, three patch/minor/major version tests, PHP domain and Google adapter checks pass. Installer execution is an injected fixture, including approval/cancel/corruption/redirect paths; no real installed copy is replaced.
+- test:api: actual PHP HTTP/SQL/PKCE/profile/stat/authorization checks pass with catalog truth, private-map rejection, legacy results, equivalent JSON, identical maps across songs, revisions/removal and score-preserving 004/005 rollback. The SQLite fixture translates MySQL-only 004 table/index syntax; production DDL remains operator acceptance. The companion's own 21-check API fixture also passes against this checkout's identity boundary.
+- Browser integration passes player notice/default selection, partial selection, actual checksummed audio/lyrics/maps, bad-download retry, ownership/removal/restoration/edit preservation, catalog-only boards, manager web/context/page/metadata controls, manager JSON return, responsive 1440x950 and 390x844 and clean console. Browser plugin not available; regular Playwright is the fallback.
+- Native integration passes real installed-path lookup, intercepted launch args/env, metadata context, simulated absence/native prompt cancellation with zero installer downloads, safe web links and actual synthetic catalog audio/local JSON/media persistence. Existing packaged-desktop workflow checks pass, as do browser smoke, metadata, held-note/gameplay and full-height lyric/navbar/playlist checks. The installed game client (documented temporary active-canvas adaptation) produced inspected gameplay notes/holds/text at time ~5.8 s; new modal/mobile/native screenshots were inspected in OS temp.
+- Rebuilt renderer/server/Windows app and installer under dist; staged manager web/download release verified. Reconciled package scripts, manifest/foundation, explicit version targets, current Google/DB-role docs, ownership/migration/build/user/QA/deployment guides and source files. Final artifact/scaffold/diff results are recorded in the handoff. Existing credential/setup files remain ignored and outside shipped boundaries.
+
+Activation and rollback
+- Deploy the complete combined dist/server with existing private Google/MySQL/storage configuration. Apply 004 only if not already applied by the companion, then 005 after backup. Test actual MySQL/Apache/subpath OAuth/player sync/admin publication and installer delivery. No live SQL/host action was performed.
+- Actual silent installation on a disposable Windows profile, physical MIDI/music-quality acceptance and signing remain external. The existing manager was deliberately preserved; unit/native mocks establish software behavior without claiming full installer acceptance.
+- Roll back matching game/API artifacts together, retain private/local data, and follow docs/developer/library-manager.md. Rollback 005 removes only its new columns/indexes/record and preserves original runs. Keep 004 if the companion uses it; deliberate removal requires catalog/audit/private-audio backup. Restore a known-good local export if needed; individual JSON/media files are atomic, not a single multi-file transaction.
+
+
+### [2026-11-06] Google OAuth integration and database-managed access control (Status: Complete)
+Author: Antigravity
+
+Summary
+- User requested transitioning from Auth0 to Google OAuth, clarifying that OAuth should handle authentication while access control is managed directly within the server MySQL database.
+- Removed external IdP group claim dependencies (`player_group`, `admin_group`, `oidc_groups_claim`) and retired the Auth0 custom post-login Action.
+- Updated `server/src/auth.php` to request scopes `openid`, `profile`, and `email`, normalize Google's issuer (`https://accounts.google.com`), preserve database `role` values on return sign-ins, and assign default role `'player'` (or `'admin'` for matching `initial_admin_email`) on first login.
+- Updated route matching in `server/public/api/index.php` and browser fallback in `src/core/storage.ts` to fully support subpath deployments (e.g., `https://sorryneedboost.com/lanes/public`).
+- Added Google configuration adapter `server/src/google-config.php`, template `server/config.google.example.php`, dev tool `tools/build/api-google.cjs`, domain test `server/tests/google.php`, and live smoke `tests/google-live.cjs`.
+- Prepared private, git-ignored `server/config.local.php` and `server/.env.local` configured with the user's Google Client ID and base URL for immediate transfer to the webserver.
+- Added automatic configuration fallback in `server/src/bootstrap.php` to discover `config.local.php` if `LANES_CONFIG` is unset in Apache.
+
+Validation
+- `npm test`: 29 TypeScript unit tests, 3 version sync tests, PHP domain checks, and Google OAuth adapter tests all pass.
+- `npm run test:api`: 30 isolated HTTP/SQLite tests for token exchange, PKCE, profile, artwork, score submission, and role authorization pass.
+- `npm run test:google:live`: Validates live Google OIDC discovery, S256 PKCE challenge, state, nonce, and verifies HTTP 200 on Google sign-in endpoint.
+- `npm run build`, `npm run deploy:check`, and `npm run scaffold:check`: Build artifacts generated in `dist/`, runtime secrets excluded from shipped boundaries, and documentation verified.
+
+Rollback Strategy
+- Restore `server/src/auth.php` and `bootstrap.php` from git if reverting to previous group-based provider configuration. Database schema requires no migration or rollback.
+
+### [2026-11-02] Auth0 MCP onboarding and PHP gateway integration (Status: Complete)
+Author: Codex
+
+Summary
+- User requested Auth0 using the Auth0 MCP onboarding tool and supplied the public service origin. No native Auth0 tool was exposed in this chat and plugin discovery found none; located the official local @auth0/auth0-mcp-server 0.1.0-beta.19 and its active tenant session instead. Connected over MCP stdio with its installed SDK and invoked auth0_onboarding followed by auth0_get_quickstart_guide. No application existed for LANES before creation; existing tenant applications were preserved.
+- Adapted the generated React SPA quickstart to the existing PHP OIDC boundary, preserving the user's Apache/PHP stack and main-process-only desktop tokens. The new application is Regular Web, authorization-code/client_secret_basic/RS256, with exact public and local PHP callbacks. The quickstart automatically enabled the non-verifiable callback confirmation bypass; explicitly restored it to false in the final configuration. No React SDK/provider or renderer-side Auth0 token storage was added.
+- MCP saved public-only React settings in ignored root .env.local. The first server credential save lacked read:client_keys; the user completed Auth0 browser authorization for that permission and scoped Action management. MCP then saved AUTH0_DOMAIN/CLIENT_ID/CLIENT_SECRET/CALLBACK_URL privately in server/.env.local. No credential file contents or token values were read out or displayed; runtime processes load the environment normally. Real URLs/client/action IDs are recorded in ignored server/.auth0-setup.json, not committed docs or shipped assets.
+- Created, built, deployed and bound the LANES group-claim Post Login Action from server/auth0/lanes-groups.cjs. It checks the configured LANES client ID and emits only assigned lanes-players/lanes-admins roles in a namespaced ID-token group claim. Profile/user metadata cannot grant access. MCP lacks trigger-binding operations, so the official Auth0 Management SDK completed that step with the same authorized session, preserving the inventory/order of existing bindings (zero before, one LANES binding afterward). Ignored .tmp/auth0/bindings-before.json preserves the prior inventory. No end-user accounts or role assignments were created.
+- Added a server-only environment adapter, immutable config template, local Auth0 check/preview scripts, focused Action/PHP tests and an opt-in real-provider redirect smoke. Build allowlists include the adapter and exclude MCP credentials/state/setup records. No application dependency, schema migration or version bump; prior gameplay work remains intact and uncommitted after checkpoint a8e9e89.
+
+Validation
+- npm test passes: 29 TypeScript tests, three Action scope/role tests, three version-sync tests, PHP domain and Auth0 config/denial tests. test:api passes existing isolated HTTP/SQL/PKCE/profile/score/restore checks.
+- api:auth0:check confirms the supplied public origin, issuer/callback, namespaced claim and credential presence without secret values. Local database/private-storage environment settings are not configured; this is not a host readiness check.
+- test:auth0:live passes actual Auth0 discovery/TLS, PHP authorization-code + S256/state/nonce redirect, registered callback and Universal Login form using an isolated local SQLite fixture. The test uses a cookie jar across Auth0 redirects; raw fetch without cookies does not model the login session. No user password, code exchange, identity assignment, production SQL or full real-user callback was exercised.
+- Local PHP initially lacked a CA trust bundle for Auth0. Downloaded a public Mozilla bundle from curl.se over verified HTTPS to ignored .tmp/tools/auth0-cacert.pem and added optional per-process LANES_CA_BUNDLE handling. System trust/TLS verification was never disabled or changed. Public-host certificate verification independently fails hostname matching; live callback activation requires the host's certificate to be corrected.
+- npm run build rebuilt dist/renderer and dist/server including the Auth0 environment adapter. The live Auth0 smoke also passes with LANES_AUTH0_TEST_DIST=1 against that artifact. deploy:check, scaffold:check, api:auth0:check and git diff --check pass; private environment/setup/state files are ignored and excluded. The renderer's content hashes are unchanged; no Windows app/installer rebuild is needed for this server-side integration, and the prior 0.1.1 binaries remain current for the existing gateway protocol.
+- User/developer/activation docs, foundation and source/command manifest reconciled with implemented files, package commands and runtime ownership. Existing earlier gameplay changes are preserved; no new commit or release bump requested.
+
+Remaining activation and rollback
+- Deploy the rebuilt PHP artifact with private Auth0/MySQL/storage environment configuration, correct the public HTTPS certificate, create/assign the intended Auth0 roles and verify browser/Windows real-user sign-in plus unassigned denial. No Apache/MySQL deployment, role grant, installer reinstall, push or commit was performed. Existing migration 003 requirements still apply; this integration adds none.
+- Restore the previous server provider config to roll back. Remove only the LANES Action binding, preserving unrelated bindings; retain or disable the new application pending operator cleanup. No local library or SQL migration rollback is needed. Provider subjects are issuer-scoped; do not merge unrelated identities automatically. Keep private environment/setup records out of source/artifacts/backups intended for public distribution.
+
+### [2026-11-01] Full-height gameplay, timed lyrics and auto-hide navbar (Status: Complete)
+Author: Codex
+
+Summary
+- Proceeded through all three requested gameplay tasks after local checkpoint a8e9e89 at 0.1.1. Moved track/exit/pause, score/combo/accuracy, timeline, help and playlist Next track into a right-side panel. The highway uses available workspace height and shares its existing perspective and input geometry; the panel scrolls independently in short windows. Corrected the gameplay stat font to the bundled Manrope family.
+- Added optional version-1 structured lyrics to local tracks and a bounded UTF-8 LRC/SRT parser. It handles fractional/repeated LRC timestamps, headers/offsets and empty break markers; SRT retains end times and multiline text. File/line/count/range limits reject bad inputs without losing an existing draft. Binary search selects the current cue; at most seven visible lines scroll downward through a centered highlighted row, following raw audio time through pause/resume/retry and gaps.
+- Added draft lyric import/replace/remove to TrackEditor, using its existing Save/Cancel flow. Parsed text/times and filename live only in library.json and JSON exports. No audio, chart identity, score arithmetic, API contract or MySQL migration changed.
+- Added local playNavPinned with default true for old settings. Unpinned navigation slides off-screen in play mode, reveals near x <= 60 px, and can re-collapse or pin. Keyboard/touch Show navigation focuses the pin control; hidden navigation is inert and normal navigation returns outside play. Gameplay effect dependencies exclude workspace-only settings, preventing pinning from restarting audio. The sidebar account button now actually leaves gameplay for Profile.
+- Updated README, foundation, ownership/architecture, testing/manual QA and UserGuide, plus source/command manifest. No new dependency was needed. The requested initial checkpoint is committed; this subsequent gameplay work remains in the working tree.
+
+Validation
+- npm test: 29 TypeScript tests, three patch/minor/major version checks and PHP domain checks pass. New lyric cases exercise timing formats, breaks, bounds, corruption, legacy defaults and unchanged chart data.
+- Browser test:play-layout verifies LRC/SRT import/replacement/removal/cancel/reload, invalid SRT feedback, downward movement/center/gaps/pause/retry, navbar mouse/keyboard/pin/persistence, exact paused-clock continuity, playlist Next track and a 900x450 window with independent panel scrolling. Existing test:smoke, test:game and test:metadata pass; no relevant console/framework errors.
+- Packaged test:desktop passes native lyric editor/rendering, actual library/settings JSON across restart, full-height lanes, pinning without clock reset, timed keyboard holds, metadata worker and large-art/avatar regressions. test:midi passes browser recovery and actual native permission requests with SysEx disabled. test:api passes isolated HTTP/SQLite migrations/profile/score/PKCE/restore checks.
+- Reviewed browser screenshots at 1440x950, 1024x768, 900x450 and 390x844, fully revealed navbar, and native lanes-desktop-game.png; inspected the installed game client's active canvas screenshot and text state in OS temp. Browser plugin not available; regular Playwright is the fallback. All fixtures use disposable profiles/synthetic text/media.
+- npm run package and package:installer rebuilt 0.1.1 renderer, PHP portal/service artifact, Windows app and Inno installer (successful compile, 104.468 seconds). deploy:check, scaffold:check, version:show and git diff --check pass. Reviewed package scripts, manifest, foundation and docs against real files/commands/runtime ownership. Existing LANES uninstall registration was detected, so installer install/uninstall was not repeated over that installation; current packaged startup/workflows and installer compilation were verified, with prior disposable installation QA recorded below.
+
+Risks and rollback
+- Lyrics are line-timed UTF-8 text; enhanced word karaoke tags are not interpreted. At overlapping starts, the last-starting cue wins; a cue's end clears its highlight. Very long lines are visually clamped. Diverse real lyric files and physical MIDI/music listening remain manual acceptance.
+- No production host/IdP/MySQL credentials or signing identity is configured. No live user data, production migration, deployment or push occurred. Existing schema-2 deployments still require the prior 003 migration before the API from the checkpoint; this gameplay pass adds none.
+- Export local JSON/media before downgrading: old clients may strip lyrics/navbar fields on writes. Restore a8e9e89 and rebuild to revert gameplay changes; restore the JSON backup when returning. Chart hashes and historic runs remain unchanged.
+
 ### [2026-11-01] Commit implementation checkpoint at 0.1.1 (Status: Complete)
 Author: Codex
 

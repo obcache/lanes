@@ -35,9 +35,9 @@ This repository was initialized with Reponator. Before making changes, review th
 ## Users and access
 
 - users: Multiple users, one organization
-- authentication: OpenID Connect / organization SSO
-- authorization: Groups assign roles
-- adminSetup: Assign admin through the identity provider
+- authentication: Google OAuth / OpenID Connect
+- authorization: Database-managed player/admin roles
+- adminSetup: Configured bootstrap admin or direct database assignment
 
 ## Verification
 

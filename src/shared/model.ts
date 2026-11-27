@@ -51,12 +51,39 @@ export const MetadataSchema = z.object({
   albumArt: z.string().max(1_000_000).default(""),
 });
 export type TrackMetadata = z.infer<typeof MetadataSchema>;
+export const LyricsSchema = z
+  .object({
+    version: z.literal(1),
+    format: z.enum(["lrc", "srt"]),
+    fileName: z.string().min(1).max(200),
+    cues: z
+      .array(
+        z.object({
+          start: z.number().min(0).max(86400),
+          end: z.number().positive().max(86400).nullable(),
+          text: z.string().min(1).max(1000),
+        }),
+      )
+      .min(1)
+      .max(5000),
+  })
+  .refine(
+    (lyrics) =>
+      lyrics.cues.every(
+        (cue, i) =>
+          (cue.end === null || cue.end > cue.start) &&
+          (i === 0 || cue.start >= lyrics.cues[i - 1].start),
+      ) && lyrics.cues.reduce((n, cue) => n + cue.text.length, 0) <= 1_000_000,
+    "Invalid lyric timing or text size",
+  );
+export type Lyrics = z.infer<typeof LyricsSchema>;
 export const TrackSchema = z
   .object({
     id: z.string().regex(/^(demo-[a-z]+|[a-f0-9]{64})$/),
     title: z.string().min(1).max(200),
     artist: z.string().max(200),
     metadata: MetadataSchema.default(() => MetadataSchema.parse({})),
+    lyrics: LyricsSchema.nullable().optional(),
     duration: z.number().positive().max(1800),
     bpm: z.number().min(0).max(300),
     favorite: z.boolean(),
@@ -87,6 +114,7 @@ export const SettingsSchema = z.object({
   volume: z.number().min(0).max(1),
   scrollSpeed: z.number().min(1).max(6),
   laneLength: z.number().min(0.6).max(3).default(1),
+  playNavPinned: z.boolean().default(true),
   keybinds: z
     .array(
       z
@@ -135,6 +163,7 @@ export const defaults: Settings = {
   volume: 0.65,
   scrollSpeed: 3,
   laneLength: 1,
+  playNavPinned: true,
   keybinds: ["KeyD", "KeyF", "KeyJ", "KeyK", "KeyL"],
   midiNotes: [60, 62, 64, 65, 67],
   midiChannel: "all",
@@ -149,6 +178,22 @@ export const LibrarySchema = z.object({
   schemaVersion: z.literal(1),
   tracks: z.array(TrackSchema).max(2000),
 });
+// Download ownership is separate from song documents exchanged with the manager.
+export const CatalogStateSchema = z.object({
+  schemaVersion: z.literal(1),
+  entries: z
+    .array(
+      z.object({
+        server: z.string().max(2000),
+        id: TrackSchema.shape.id,
+        revision: z.number().int().positive(),
+        fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+        owned: z.boolean(),
+      }),
+    )
+    .max(10000),
+});
+export type CatalogState = z.infer<typeof CatalogStateSchema>;
 export const PlaylistsSchema = z.object({
   schemaVersion: z.literal(1),
   playlists: z
@@ -196,6 +241,7 @@ export const schemas = {
   playlists: PlaylistsSchema,
   profile: ProfileSchema,
   runs: RunsSchema,
+  catalog: CatalogStateSchema,
 };
 export type StoreName = keyof typeof schemas;
 export const fallbackProfile: Profile = {
@@ -215,4 +261,13 @@ export interface DesktopBridge {
   window: (action: "minimize" | "maximize" | "close") => void;
   exportData: (value: string) => Promise<void>;
   importData: () => Promise<string | null>;
+  managerStatus: () => Promise<{ installed: boolean }>;
+  managerOpen: (
+    request: import("./integration").ManagerRequest,
+  ) => Promise<{ launched: boolean }>;
+  managerWeb: (
+    request: import("./integration").ManagerRequest,
+  ) => Promise<void>;
+  catalogAudio: (id: string) => Promise<void>;
+  removeCatalogAudio: (id: string) => Promise<void>;
 }
