@@ -7,6 +7,7 @@ import {
   dialog,
   shell,
   session,
+  safeStorage,
 } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -15,10 +16,14 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import {
   SettingsSchema,
+  defaults,
   type Settings,
   type StoreName,
 } from "../src/shared/model";
 import { JsonStore } from "./store";
+import { AuthSession, AuthVault } from "./auth";
+import { ApiError } from "../src/shared/auth";
+import { loginPage } from "./login-page";
 import { allowMidiPermission } from "./midi-permission";
 import {
   detectManager,
@@ -40,10 +45,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-let window: BrowserWindow,
-  store: JsonStore,
-  token = "",
-  tokenServer = "";
+let window: BrowserWindow, store: JsonStore, authSession: AuthSession;
 function sender(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
   if (
     event.senderFrame !== window.webContents.mainFrame ||
@@ -59,13 +61,14 @@ function handle(name: string, fn: (...args: any[]) => unknown) {
 }
 async function settings() {
   const raw = await store.read("settings");
-  return SettingsSchema.parse(raw);
+  return SettingsSchema.parse(raw ?? defaults);
 }
 async function request(
   base: string,
   route: string,
   method: string,
   body?: unknown,
+  token?: string,
 ) {
   const response = await fetch(`${base.replace(/\/$/, "")}${route}`, {
     method,
@@ -73,15 +76,16 @@ async function request(
     signal: AbortSignal.timeout(30000),
     headers: {
       "Content-Type": "application/json",
-      ...(token && tokenServer === base
-        ? { Authorization: `Bearer ${token}` }
-        : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const data = (await response.json()) as Record<string, unknown>;
   if (!response.ok)
-    throw Error(String(data.error || `Server returned ${response.status}`));
+    throw new ApiError(
+      response.status,
+      String(data.error || `Server returned ${response.status}`),
+    );
   return data;
 }
 async function login(base: string) {
@@ -100,19 +104,26 @@ async function login(base: string) {
         return;
       }
       clearTimeout(timer);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       try {
         const data = await request(base, "/auth/exchange", "POST", {
           code: url.searchParams.get("code"),
           verifier,
+          remember: true,
         });
-        token = String(data.token);
-        tokenServer = base;
-        res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        res.end("Signed in to LANES. You can close this tab.");
+        await authSession.accept(base, data);
+        res.end(loginPage(true));
         resolve();
       } catch (e) {
         res.writeHead(400);
-        res.end("Sign-in failed. Please return to LANES and try again.");
+        res.end(loginPage(false));
         reject(e);
       } finally {
         server.close();
@@ -133,6 +144,7 @@ async function login(base: string) {
         callback: `http://127.0.0.1:${address.port}/callback`,
         state,
         challenge,
+        remember: "1",
       });
       void shell.openExternal(`${base}/auth/start?${params}`).catch((e) => {
         clearTimeout(timer);
@@ -144,6 +156,15 @@ async function login(base: string) {
 }
 app.whenReady().then(async () => {
   store = new JsonStore(app.getPath("userData"));
+  authSession = new AuthSession(
+    new AuthVault(store.root, {
+      available: () => safeStorage.isAsyncEncryptionAvailable(),
+      encrypt: (text) => safeStorage.encryptStringAsync(text),
+      decrypt: async (bytes) =>
+        (await safeStorage.decryptStringAsync(bytes)).result,
+    }),
+    request,
+  );
   let midiAccessAllowed =
     (await store.read("settings"))?.midiAccessAllowed ?? true;
   const media = path.join(store.root, "media");
@@ -300,9 +321,7 @@ app.whenReady().then(async () => {
         `${base.replace(/\/$/, "")}/catalog/${id}/audio`,
         temporary,
         { sha256: id },
-        token && tokenServer === base
-          ? { Authorization: `Bearer ${token}` }
-          : {},
+        await authSession.headers(base),
       );
       await fs.rename(temporary, path.join(media, id));
     } finally {
@@ -327,7 +346,7 @@ app.whenReady().then(async () => {
     async (route: unknown, method: unknown, body?: unknown) => {
       if (
         typeof route !== "string" ||
-        !/^\/(profile|catalog(?:\/(?:demo-[a-z]+|[a-f0-9]{64}))?|leaderboards|charts|runs|auth\/(login|logout))(\?[^#]*)?$/.test(
+        !/^\/(profile|catalog(?:\/(?:demo-[a-z]+|[a-f0-9]{64}))?|leaderboards|charts|runs|auth\/(login|logout|session))(\?[^#]*)?$/.test(
           route,
         ) ||
         typeof method !== "string" ||
@@ -336,18 +355,29 @@ app.whenReady().then(async () => {
         throw Error("Unsupported API operation");
       const config = await settings();
       if (!config.apiUrl) throw Error("Set the server URL in Settings.");
-      if (route === "/auth/login") {
-        await login(config.apiUrl);
-        return { ok: true };
+      try {
+        if (route === "/auth/login") {
+          await login(config.apiUrl);
+          return { ok: true };
+        }
+        if (route === "/auth/logout") {
+          await authSession.logout(config.apiUrl);
+          return { ok: true };
+        }
+        return await authSession.request(config.apiUrl, route, method, body);
+      } catch (error) {
+        if (error instanceof ApiError)
+          return {
+            __lanesError: { status: error.status, message: error.message },
+          };
+        throw error;
       }
-      const result = await request(config.apiUrl, route, method, body);
-      if (route === "/auth/logout") {
-        token = "";
-        tokenServer = "";
-      }
-      return result;
     },
   );
+  handle("auth:status", async () => {
+    const base = (await settings()).apiUrl;
+    return base ? authSession.status(base) : { connected: false };
+  });
   ipcMain.on("window:action", (event, action: unknown) => {
     sender(event);
     if (action === "minimize") window.minimize();

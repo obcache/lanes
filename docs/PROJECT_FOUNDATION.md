@@ -41,6 +41,13 @@ The server-library multiselect uses a modal dialog at the user's explicit reques
 - authorization: Database-managed roles (`player`, `admin`)
 - adminSetup: Configured bootstrap admin or direct database assignment
 
+The 2026-11-27 workflow adds remembered last-account login with Windows-protected
+desktop storage and server/provider renewal, while retaining Google identity and
+database-managed roles. Library/device preferences, sort order, playlists, parsed
+lyrics, and score upload receipts stay in local JSON. The encrypted account vault
+is separate from those JSON stores and their exports. Server migration 006 adds
+authentication records only; it does not move local collection data into MySQL.
+
 ## Verification
 
 - testing: Unit + integration + key workflow smoke tests

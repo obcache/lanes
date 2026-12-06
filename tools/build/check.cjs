@@ -12,6 +12,7 @@ const paths = [
   "dist/server/database/migrations/003_avatar.sql",
   "dist/server/database/migrations/004_library_catalog.sql",
   "dist/server/database/migrations/005_catalog_leaderboards.sql",
+  "dist/server/database/migrations/006_remembered_login.sql",
   "dist/server/src/catalog.php",
   "dist/server/src/library-manager.php",
   "dist/server/public/manager/index.html",
@@ -19,7 +20,7 @@ const paths = [
   "dist/server/public/downloads/library-manager/latest.json",
   "dist/server/vendor/autoload.php",
   "dist/LANES-win32-x64/LANES.exe",
-  `dist/installer/LANES-${require("../../package.json").version}-Setup.exe`,
+  `dist/installer/LANES-${require("../../package.json").version}-x64.exe`,
 ];
 let failed = false;
 try {

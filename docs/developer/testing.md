@@ -4,6 +4,10 @@ Library Manager integration checks: `npm run test:library-integration` (Vite req
 
 ## Automated checks
 
+2026-11-27 additions: `npm run test:workspace` covers the pinned 80-track library, persisted sortable columns, both drag/drop orders plus arrow controls, playlist difficulty/deletion/context menus, Add to playlist, embedded ID3 lyrics, account restore/logout and automatic score upload/restart retry. `npm run test:auth:desktop` uses actual Windows safeStorage with disposable userData and a fixture HTTP API; it checks a full app restart without browser login, callback HTML/CSP, logout and invalidated credentials. No real identity browser is opened. Screenshots in OS temp: `lanes-workspace-pinned.png`, `lanes-workspace-playlists.png`, `lanes-login-confirmation.png`, `lanes-returning-account.png`. Browser plugin unavailable; regular Playwright is used.
+
+`npm test` now includes natural/numeric/missing-last sorting, real SYLT/USLT binary frames, MPEG-frame timestamp conversion, estimated line timing, quiet-beat/swell fixtures, stronger-peak selection, higher-level chords, held-note accompaniment limits, and encrypted-vault restart/scoping/outage/logout races. API integration applies 006, verifies real Jumbojett renewal against a second isolated PHP mock provider, tests credential rotation/lost responses/outages/revocation/logout, and rolls the migration back without changing historical scores. These checks do not substitute for production MySQL DDL, actual Google consent/revocation or cross-genre listening evaluation.
+
 | Command | Coverage |
 | --- | --- |
 | `npm test` | Spectral analysis on synthetic pulses/silence; map density, lane constraints and determinism; hit selection, score arithmetic, calibration outliers, MIDI messages/channels; local JSON atomic writes/backups/corruption; patch/minor/major version sync in disposable copies; PHP domain validation |

@@ -1,5 +1,6 @@
 import { parseBlob, selectCover } from "music-metadata";
 import { MetadataSchema } from "../shared/model";
+import { extractEmbeddedLyrics } from "./embedded-lyrics";
 
 /** Normalizes container/ID3 tags; playback duration remains owned by decoded audio. */
 export async function parseAudioTags(file: Blob) {
@@ -17,6 +18,7 @@ export async function parseAudioTags(file: Blob) {
     artist: text(
       common.artist || common.artists?.join(", ") || common.albumartist,
     ),
+    embeddedLyrics: extractEmbeddedLyrics(common.lyrics, format.sampleRate, format.codec),
     metadata: MetadataSchema.parse({
       album: text(common.album),
       year: number(year, 1000, 9999),

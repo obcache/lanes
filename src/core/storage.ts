@@ -12,6 +12,8 @@ import {
 } from "../shared/model";
 import { demoTracks } from "./demo";
 import { readAudioMetadata } from "./metadata";
+import { lyricsFromTags } from "./embedded-lyrics";
+import { AccountSchema, ApiError, type AuthStatus } from "../shared/auth";
 const initial = {
   settings: defaults,
   library: { schemaVersion: 1, tracks: demoTracks },
@@ -162,17 +164,62 @@ export async function api(
     throw Error(
       "Connect a server in Settings to use online profiles and leaderboards.",
     );
-  if (window.lanes) return window.lanes.api(path, method, body);
-  const response = await fetch(`${apiUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  if (window.lanes) {
+    const data: any = await window.lanes.api(path, method, body);
+    if (data?.__lanesError)
+      throw new ApiError(data.__lanesError.status, data.__lanesError.message);
+    return data;
+  }
+  const send = () =>
+    fetch(`${apiUrl.replace(/\/$/, "")}${path}`, {
+      method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  let response = await send();
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    await browserRefresh(apiUrl);
+    response = await send();
+  }
   const data = await response.json();
   if (!response.ok)
-    throw Error(data.error || `Server returned ${response.status}`);
+    throw new ApiError(
+      response.status,
+      data.error || `Server returned ${response.status}`,
+    );
   return data;
+}
+const refreshing = new Map<string, Promise<any>>();
+function browserRefresh(apiUrl: string) {
+  let task = refreshing.get(apiUrl);
+  if (!task) {
+    task = api(apiUrl, "/auth/refresh", "POST", {}).finally(() =>
+      refreshing.delete(apiUrl),
+    );
+    refreshing.set(apiUrl, task);
+  }
+  return task;
+}
+export async function authStatus(apiUrl: string): Promise<AuthStatus> {
+  if (!apiUrl) return { connected: false };
+  if (window.lanes?.authStatus) return window.lanes.authStatus();
+  try {
+    let data;
+    try {
+      data = await api(apiUrl, "/auth/session");
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      data = await browserRefresh(apiUrl);
+    }
+    return { connected: true, user: AccountSchema.parse(data.user) };
+  } catch (error) {
+    return {
+      connected: false,
+      message:
+        error instanceof Error ? error.message : "Cannot connect to account.",
+    };
+  }
 }
 export async function importMusic(
   file: File,
@@ -254,6 +301,7 @@ export async function importMusic(
       duration: tags?.metadata.duration ?? decoded.duration,
     },
     duration: decoded.duration,
+    lyrics: lyricsFromTags(tags?.embeddedLyrics, decoded.duration, file.name),
     bpm: result.bpm,
     favorite: false,
     art: 0,

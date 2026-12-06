@@ -6,11 +6,14 @@ function config(): array
 {
     $file = getenv("LANES_CONFIG");
     if (!is_string($file) || !is_file($file)) {
-        foreach ([
-            dirname(__DIR__) . "/config.local.php",
-            dirname(__DIR__) . "/config.google.php",
-            dirname(__DIR__) . "/config.php",
-        ] as $candidate) {
+        foreach (
+            [
+                dirname(__DIR__) . "/config.local.php",
+                dirname(__DIR__) . "/config.google.php",
+                dirname(__DIR__) . "/config.php",
+            ]
+            as $candidate
+        ) {
             if (is_file($candidate)) {
                 $file = $candidate;
                 break;
@@ -99,30 +102,33 @@ function startSession(array $config): void
     ]);
     session_start();
 }
+function checkOrigin(array $config): void
+{
+    $expected = parse_url($config["base_url"]);
+    $allowed =
+        ($expected["scheme"] ?? "") .
+        "://" .
+        ($expected["host"] ?? "") .
+        (isset($expected["port"]) ? ":" . $expected["port"] : "");
+    requireThat(
+        hash_equals($allowed, $_SERVER["HTTP_ORIGIN"] ?? ""),
+        "Origin rejected.",
+        403,
+    );
+}
 function identity(\PDO $db, array $config, bool $write = false): array
 {
     $authorization = $_SERVER["HTTP_AUTHORIZATION"] ?? "";
     if (preg_match('/^Bearer ([a-f0-9]{64})$/D', $authorization, $matches)) {
         $user = query(
             $db,
-            "SELECT u.* FROM users u JOIN api_tokens t ON t.user_id=u.id WHERE t.token_hash=? AND t.expires_at>?",
-            [hash("sha256", $matches[1]), time()],
+            "SELECT u.* FROM users u JOIN api_tokens t ON t.user_id=u.id LEFT JOIN remembered_sessions r ON r.id=t.session_id WHERE t.token_hash=? AND t.expires_at>? AND (t.session_id IS NULL OR (r.revoked=0 AND r.expires_at>?))",
+            [hash("sha256", $matches[1]), time(), time()],
         )->fetch();
     } else {
         startSession($config);
         if ($write) {
-            $origin = $_SERVER["HTTP_ORIGIN"] ?? "";
-            $expected = parse_url($config["base_url"]);
-            $allowed =
-                ($expected["scheme"] ?? "") .
-                "://" .
-                ($expected["host"] ?? "") .
-                (isset($expected["port"]) ? ":" . $expected["port"] : "");
-            requireThat(
-                hash_equals($allowed, $origin),
-                "Origin rejected.",
-                403,
-            );
+            checkOrigin($config);
         }
         $user =
             isset($_SESSION["user_id"]) &&
@@ -131,6 +137,16 @@ function identity(\PDO $db, array $config, bool $write = false): array
                     $_SESSION["user_id"],
                 ])->fetch()
                 : false;
+        if ($user && isset($_SESSION["remember_id"])) {
+            $active = query(
+                $db,
+                "SELECT id FROM remembered_sessions WHERE id=? AND user_id=? AND revoked=0 AND expires_at>?",
+                [$_SESSION["remember_id"], $user["id"], time()],
+            )->fetch();
+            if (!$active) {
+                $user = false;
+            }
+        }
     }
     requireThat(
         is_array($user),

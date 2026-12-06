@@ -39,6 +39,7 @@ export default function Game({
   onSync,
   nextTitle,
   onNext,
+  runs,
 }: {
   track: Track;
   settings: Settings;
@@ -48,6 +49,7 @@ export default function Game({
   onSync: (run: Run) => Promise<void>;
   nextTitle?: string;
   onNext?: () => void;
+  runs: Run[];
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     engine = useRef<Engine | null>(null),
@@ -625,7 +627,15 @@ export default function Game({
           </div>
           <p role="status">
             {sync ||
-              "Result saved locally. Online scores are community submissions."}
+              (runs.find((r) => r.id === result.id)?.online?.state === "synced"
+                ? "Score synced automatically to the community leaderboard."
+                : runs.find((r) => r.id === result.id)?.online?.state ===
+                    "pending"
+                  ? "Result saved locally. Score will sync automatically when your account is online."
+                  : runs.find((r) => r.id === result.id)?.online?.state ===
+                      "blocked"
+                    ? `Result saved locally. ${runs.find((r) => r.id === result.id)?.online?.message}`
+                    : "Result saved locally. Online scores are community submissions.")}
           </p>
         </div>
       ) : (

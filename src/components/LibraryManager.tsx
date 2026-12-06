@@ -8,6 +8,13 @@ import {
 } from "react";
 import { ExternalLink, LibraryBig } from "lucide-react";
 import type { ManagerRequest } from "../shared/integration";
+import type { Playlist } from "../shared/model";
+import ContextMenu from "./ContextMenu";
+export const LibraryPlaylistContext = createContext<{
+  playlists: Playlist[];
+  add: (track: string, playlist: string) => Promise<void>;
+  create: (name: string, track: string) => Promise<void>;
+}>({ playlists: [], add: async () => {}, create: async () => {} });
 export const LibraryManagerContext = createContext<{
   open: (request: ManagerRequest) => void;
   web: (request: ManagerRequest) => void;
@@ -33,7 +40,7 @@ export function ManagerButton({ page, track }: ManagerRequest) {
     </button>
   );
 }
-function ManagerItems({
+export function ManagerItems({
   request,
   close,
 }: {
@@ -84,9 +91,11 @@ function ManagerItems({
 export function LibraryMenu({
   request,
   onCatalog,
+  unreadCount = 0,
 }: {
   request: ManagerRequest;
   onCatalog: () => void;
+  unreadCount?: number;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const close = () => {
@@ -110,7 +119,21 @@ export function LibraryMenu({
         }
       }}
     >
-      <summary aria-label="Library menu">Library</summary>
+      <summary
+        aria-label="Library menu"
+        aria-description={
+          unreadCount ? `${unreadCount} new server songs available` : undefined
+        }
+      >
+        Library
+        {unreadCount ? (
+          <span
+            className="menubar-notification-dot"
+            role="img"
+            aria-label={`${unreadCount} server songs not synced`}
+          />
+        ) : null}
+      </summary>
       <div className="manager-menu" role="menu" aria-label="Library actions">
         <ManagerItems request={request} close={close} />
         <button
@@ -132,26 +155,32 @@ export function ManagerContextSurface({ children }: { children: ReactNode }) {
     y: number;
     request: ManagerRequest;
   } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const close = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenu(null);
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [menu]);
+  const playlists = useContext(LibraryPlaylistContext);
+  const [adding, setAdding] = useState(false),
+    [creating, setCreating] = useState(false),
+    [name, setName] = useState(""),
+    [error, setError] = useState("");
+  const close = () => {
+    setMenu(null);
+    setAdding(false);
+    setCreating(false);
+    setName("");
+    setError("");
+  };
   return (
     <div
       className="manager-context-surface"
       onContextMenu={(event) => {
+        if (event.defaultPrevented) return;
         const element = (event.target as Element).closest<HTMLElement>(
           "[data-manager-page]",
         );
         if (!element || (event.target as Element).closest("input,textarea"))
           return;
         event.preventDefault();
+        setAdding(false);
+        setCreating(false);
+        setError("");
         const track = (event.target as Element).closest<HTMLElement>(
           "[data-manager-track]",
         )?.dataset.managerTrack;
@@ -167,33 +196,86 @@ export function ManagerContextSurface({ children }: { children: ReactNode }) {
     >
       {children}
       {menu ? (
-        <div
-          ref={menuRef}
-          className="manager-menu context"
-          role="menu"
-          aria-label="Library context actions"
-          style={{ left: menu.x, top: menu.y }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setMenu(null);
-            if (["ArrowDown", "ArrowUp"].includes(event.key)) {
-              event.preventDefault();
-              const buttons = [
-                ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                  "button:not(:disabled)",
-                ),
-              ];
-              const at = buttons.indexOf(
-                document.activeElement as HTMLButtonElement,
-              );
-              buttons[
-                (at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) %
-                  buttons.length
-              ]?.focus();
-            }
-          }}
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label="Library context actions"
+          onClose={close}
         >
-          <ManagerItems request={menu.request} close={() => setMenu(null)} />
-        </div>
+          {menu.request.track ? (
+            <>
+              <button
+                role="menuitem"
+                aria-expanded={adding}
+                onClick={() => setAdding(!adding)}
+              >
+                Add to playlist…
+              </button>
+              {adding ? (
+                <div
+                  className="playlist-menu-options"
+                  role="group"
+                  aria-label="Choose playlist"
+                >
+                  {playlists.playlists.map((p) => (
+                    <button
+                      key={p.id}
+                      role="menuitem"
+                      disabled={p.trackIds.includes(menu.request.track!)}
+                      onClick={async () => {
+                        try {
+                          await playlists.add(menu.request.track!, p.id);
+                          close();
+                        } catch (e) {
+                          setError(String(e));
+                        }
+                      }}
+                    >
+                      {p.name}
+                      {p.trackIds.includes(menu.request.track!)
+                        ? " · added"
+                        : ""}
+                    </button>
+                  ))}
+                  <button role="menuitem" onClick={() => setCreating(true)}>
+                    New playlist with this song…
+                  </button>
+                  {creating ? (
+                    <form
+                      className="context-playlist-form"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        try {
+                          await playlists.create(name, menu.request.track!);
+                          close();
+                        } catch (e) {
+                          setError(String(e));
+                        }
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        aria-label="New playlist name"
+                        placeholder="Playlist name"
+                        maxLength={80}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        required
+                      />
+                      <button type="submit">Create and add</button>
+                    </form>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          <ManagerItems request={menu.request} close={close} />
+          {error ? (
+            <p role="alert" className="inline-error">
+              {error}
+            </p>
+          ) : null}
+        </ContextMenu>
       ) : null}
     </div>
   );

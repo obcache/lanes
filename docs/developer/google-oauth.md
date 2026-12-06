@@ -48,5 +48,7 @@ Server credentials reside in private configuration outside the public document r
 
 ## Local Verification Commands
 
+Remembered login requires migration 006, OpenSSL and private writable `storage_path/auth/`. LANES requests offline access on remembered sign-in, with consent when a usable grant is absent. Validate initial consent and revoke/reconnect behavior in the deployed Google project. Google OAuth applications left in Testing can expire refresh grants according to the project's provider policy, requiring sign-in again. See [remembered login and deployment](remembered-login.md); no refresh/client secret is delivered to the renderer.
+
 - `npm run api:google:check`: Inspects configuration and origin mapping without leaking secrets.
 - `npm run test:google:live`: Live smoke test validating Google discovery, PKCE challenge, state, nonce, and HTTP 200 on Google sign-in.

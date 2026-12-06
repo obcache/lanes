@@ -1,10 +1,10 @@
 # Project Handoff
 
-Generated: 2026-11-08T00:09:06.277Z
+Generated: 2026-11-27T21:54:08.557Z
 
 ## Summary
 
-Completed companion Library Manager launch/install, contextual UI and subpath web links; player catalog discovery/default-all modal sync with verified audio and local provenance; canonical server catalog leaderboards, equivalent JSON and per-audio identity, legacy score preservation. Current provider is Google with DB roles; earlier uncommitted work preserved. Shared 004 copied unchanged and new 005 prepared; no production migration/deployment or real manager replacement. Manager 0.1.2 web/installer staged. Renderer/server/game/0.1.1 installer rebuilt; unit/API/browser/native/regression/game-client and final artifact/scaffold/diff checks pass. Next: deploy combined dist/server, apply only unapplied 004 then 005 after backup, verify production MySQL/Apache/Google and actual prompted silent install in disposable Windows profile. Read docs/developer/library-manager.md and newest ledger. No commit/bump/push.
+Completed Nov 27 library/playlists/login/score/ID3/chart requests from clean 06b9252; version 0.1.1 unchanged. All local unit/PHP/API/browser/native/MIDI checks pass; 47 Vitest tests plus actual Windows safeStorage restart/logout/revocation and callback QA. Rebuilt renderer, combined server/manager, packaged Windows app and LANES-0.1.1-x64.exe installer; corrected stale -Setup filename in deployment check/docs. Artifact/scaffold/version/diff checks pass. Changes uncommitted. Apply only unapplied SQL through 006 before updated PHP; back up private storage_path/auth/key with MySQL. No live deployment/DB/provider configuration, credentials read, install/uninstall, signing or push. See newest ledger, UserGuide and remembered-login.md. Production Google consent/revocation/MySQL restore and cross-genre listening remain external acceptance.
 
 ## Current Branch
 
@@ -12,90 +12,61 @@ main
 
 ## Working Tree
 
-M .gitignore
- M AGENTS.md
- M README.md
+M README.md
  M docs/PROJECT_FOUNDATION.md
  M docs/design/verification.md
  M docs/dev-ledger.md
  M docs/developer/architecture.md
  M docs/developer/build.md
  M docs/developer/deployment.md
- M docs/developer/handoff.md
+ M docs/developer/google-oauth.md
  M docs/developer/testing.md
- M docs/developer/versioning.md
- M docs/handoffs/HANDOFF.md
  M docs/manual-qa.md
  M docs/planning/To-do.md
  M docs/user/UserGuide.md
  M electron/main.ts
  M electron/preload.ts
- M electron/store.ts
  M package.json
  M progress.md
- M server/public/.htaccess
  M server/public/api/index.php
- M server/router-dist.php
- M server/router.php
  M server/src/auth.php
  M server/src/bootstrap.php
  M server/tests/integration.php
  M src/App.tsx
  M src/components/Game.tsx
- M src/components/Leaderboards.tsx
  M src/components/Library.tsx
+ M src/components/LibraryManager.tsx
  M src/components/Playlists.tsx
  M src/components/Profile.tsx
  M src/components/TrackEditor.tsx
+ M src/core/analysis.ts
+ M src/core/metadata-parser.ts
+ M src/core/metadata.ts
  M src/core/storage.ts
  M src/shared/model.ts
  M src/styles.css
- M tests/desktop.cjs
- M tools/build/build.cjs
+ M tests/fixtures/audio.cjs
+ M tests/library-integration.cjs
  M tools/build/check.cjs
- M tools/project-mgmt/foundation.json
  M tools/project-mgmt/manifest.json
-?? docs/developer/auth0.md
-?? docs/developer/google-oauth.md
-?? docs/developer/library-manager.md
-?? electron/library-manager.ts
-?? server/.gitignore
-?? server/auth0/
-?? server/config.auth0.example.php
-?? server/config.google.example.php
-?? server/database/migrations/004_library_catalog.sql
-?? server/database/migrations/005_catalog_leaderboards.sql
-?? server/database/rollback/004_library_catalog.sql
-?? server/database/rollback/005_catalog_leaderboards.sql
-?? server/public/manager-api/
-?? server/public/sql-runner.php
-?? server/src/auth0-config.php
-?? server/src/catalog.php
-?? server/src/google-config.php
-?? server/src/library-manager.php
-?? server/tests/auth0.php
-?? server/tests/google.php
-?? src/components/LibraryManager.tsx
-?? src/components/Lyrics.tsx
-?? src/components/ServerLibrary.tsx
-?? src/core/catalog.ts
-?? src/core/lyrics.ts
-?? src/shared/integration.ts
-?? tests/auth0-action.test.cjs
-?? tests/auth0-live.cjs
-?? tests/catalog.test.ts
-?? tests/game-layout.cjs
-?? tests/google-live.cjs
-?? tests/library-integration-desktop.cjs
-?? tests/library-integration.cjs
-?? tests/library-manager.test.ts
-?? tests/lyrics.test.ts
-?? tools/build/api-auth0.cjs
-?? tools/build/api-google.cjs
-?? tools/build/manager-stage.cjs
+?? docs/developer/remembered-login.md
+?? electron/auth.ts
+?? electron/login-page.ts
+?? server/database/migrations/006_remembered_login.sql
+?? server/database/rollback/006_remembered_login.sql
+?? server/src/remember.php
+?? src/components/ContextMenu.tsx
+?? src/core/embedded-lyrics.ts
+?? src/core/library-order.ts
+?? src/shared/auth.ts
+?? tests/auth-desktop.cjs
+?? tests/auth-session.test.ts
+?? tests/music-workflow.test.ts
+?? tests/workspace-workflow.cjs
 
 ## Recent Commits
 
+06b9252 Add integration tests for library manager and desktop application
 a8e9e89 release: checkpoint holds, customization, metadata and avatars at 0.1.1
 5b29b65 Add comprehensive tests for MIDI permission handling and recovery
 f93e560 chore: bootstrap project foundation
@@ -144,6 +115,13 @@ The server-library multiselect uses a modal dialog at the user's explicit reques
 - authentication: Google OAuth / OpenID Connect
 - authorization: Database-managed roles (`player`, `admin`)
 - adminSetup: Configured bootstrap admin or direct database assignment
+
+The 2026-11-27 workflow adds remembered last-account login with Windows-protected
+desktop storage and server/provider renewal, while retaining Google identity and
+database-managed roles. Library/device preferences, sort order, playlists, parsed
+lyrics, and score upload receipts stay in local JSON. The encrypted account vault
+is separate from those JSON stores and their exports. Server migration 006 adds
+authentication records only; it does not move local collection data into MySQL.
 
 ## Verification
 
@@ -252,6 +230,14 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 
 ## Current Objective
 
+- [x] Pin the library inspector/launch panel, spread metadata across readable sortable columns, and increase header contrast.
+- [x] Restore the last authenticated account securely across restarts, honor logout/revocation, and style the successful callback page.
+- [x] Add playlist difficulty, drag/drop and keyboard ordering for songs/playlists, playlist deletion and song context actions; add library context-menu playlist membership.
+- [x] Automatically sync eligible scores while signed in, including pending retries; mark unsynced server songs on the Library menubar.
+- [x] Prefer embedded synced lyrics; fall back to evenly timed unsynced lyrics, preserving manual lyric editing.
+- [x] Improve rhythm-focused onset selection, reduce competing notes during holds by difficulty, and add deliberate tap chords; preserve existing maps until explicit regeneration.
+- [x] Verify browser/native/API and musical invariants, rebuild dist artifacts, reconcile docs and save handoff. All checks pass; actual Inno output is LANES-0.1.1-x64.exe. Deployment remains an operator action.
+
 - [x] Integrate the external Library Manager: installed detection, contextual desktop/web launch, prompted verified download and silent install, player catalog notice and multiselect sync, provenance/removal rules and server-catalog leaderboards. Rebuild and verify the combined distribution; deploy/apply migrations separately.
 
 - [x] Switch authentication to Google OAuth with database-managed access control; support subpath URL deployments (https://sorryneedboost.com/lanes/public), verify live Google discovery/login redirect, and prepare deployable server configuration.
@@ -276,7 +262,7 @@ Selection guidance: [Electron security](https://www.electronjs.org/docs/latest/t
 
 - [ ] Deploy the combined Google-authenticated API, manager web UI and manager installer/manifest from dist/server; apply the companion's migration 004 once and game migration 005 after backup. Verify authenticated player sync, admin catalog publishing, Apache subpath links/downloads and canonical boards on production MySQL. See docs/developer/library-manager.md.
 - [ ] Verify the configured Google OAuth credentials and database-managed player/admin assignments on the live service; the earlier Auth0 activation plan is superseded by the recorded Google change.
-- [ ] Apply migrations 001 → 005 on a fresh server (only unapplied versions on existing servers); validate profile images, statistics and catalog boards alongside browser/desktop sign-in.
+- [ ] Apply migrations 001 → 006 on a fresh server (only unapplied versions on existing servers); validate remembered Google consent/renewal/revocation, profile images, statistics and catalog boards. Back up private storage_path/auth/key with MySQL.
 - [ ] Run manual physical-MIDI calibration and musical chart-quality checks across genres and variable tempo.
 - [ ] Validate backup/restore on the actual MySQL/MariaDB deployment runtime.
 - [ ] Choose a signing/distribution policy before public release; builds are currently unsigned.

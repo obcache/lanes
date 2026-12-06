@@ -7,6 +7,7 @@ const bridge: DesktopBridge = {
   audioUrl: (id) => ipcRenderer.invoke("audio:url", id),
   api: (path, method, body) =>
     ipcRenderer.invoke("api:request", path, method, body),
+  authStatus: () => ipcRenderer.invoke("auth:status"),
   window: (action) => ipcRenderer.send("window:action", action),
   exportData: (value) => ipcRenderer.invoke("backup:export", value),
   importData: () => ipcRenderer.invoke("backup:import"),

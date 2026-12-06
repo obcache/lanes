@@ -168,6 +168,12 @@ try {
         echo json_encode(["chartHash" => $chart["chart_hash"]]);
     } elseif ($route === "/runs" && $method === "POST") {
         $data = jsonBody();
+        requireThat(
+            !isset($data["expectedUserId"]) ||
+                $data["expectedUserId"] === $user["id"],
+            "The active account changed. Score was not uploaded.",
+            409,
+        );
         $trackId = validTrack($data["trackId"] ?? null);
         $runDifficulty = difficulty($data["difficulty"] ?? null);
         $submittedHash = $data["chartHash"] ?? "";

@@ -37,5 +37,5 @@ export async function readAudioMetadata(file: Blob) {
       /* Unsupported artwork must not block a playable import or other tags. */
     }
   }
-  return { title: tags.title, artist: tags.artist, metadata: tags.metadata };
+  return { title: tags.title, artist: tags.artist, metadata: tags.metadata, embeddedLyrics: tags.embeddedLyrics };
 }

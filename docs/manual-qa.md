@@ -25,4 +25,8 @@ Use a disposable workspace/export before changing test data. Automated coverage 
 - Back up and restore the production database and private assets in a separate environment before going live. Validate migration version, identities, chart checksums, run counts and board ranking. Do not equate SQLite fixture restoration with MySQL verification.
 - Inspect desktop 1440×950 and native-size concept 1586×992; browser 390×844. Use keyboard focus and accessible labels; check scrolling, forms, titlebar, notices, empty states and long imported titles.
 
+- Verify startup auto-login, offline Continue-as retry, explicit logout/restart and Google authorization revocation using the deployed project. Back up the private auth key and apply migration 006 before this API. Test a failed score upload/restart, another account/server, and a private or changed map; only eligible matching-account results should drain.
+- Scroll a long library while selecting its final row; Launch must remain visible. Sort every metadata field in both directions, including missing values and numeric track numbers. Drag songs and playlist cards, use arrow alternatives, delete/cancel, and exercise right-click Add to playlist near the viewport bottom.
+- Import real ID3 SYLT and USLT examples, including word fragments, Unicode and missing/malformed timestamps. Review estimated USLT timing in the lyric editor. Listen to regenerated maps across genres/volume changes and compare strong accents, higher-level chords and sparse accompaniment during holds; retain custom originals before confirming replacement.
+
 Physical MIDI, real-provider login, production MySQL, and cross-genre listening remain external acceptance checks until explicitly recorded as tested.

@@ -24,7 +24,7 @@ The server includes the Google configuration template/adapter; see [Google setup
 
 `package` stages only the renderer and bundled Electron code, then produces `dist/LANES-win32-x64/` with `@electron/packager`. Native Node integration is disabled in the renderer; the app uses the `lanes://app` protocol and a sandboxed preload. The launcher removes an inherited `ELECTRON_RUN_AS_NODE` variable so `npm run desktop` works inside developer tools as well as ordinary shells.
 
-`package:installer` compiles `installer/lanes.iss` with Inno Setup 6. It checks `ISCC_PATH` and the standard installation directories. The generated per-user installer is under `dist/installer/`. Builds are unsigned; no signing credentials are supplied. Compiler licensing must permit the intended distribution.
+`package:installer` compiles `installer/lanes.iss` with Inno Setup 6. It checks `ISCC_PATH` and standard installation directories. The generated per-user installer is `dist/installer/LANES-<version>-x64.exe`, matching OutputBaseFilename; the deployment check validates that name. Older `-Setup.exe` artifacts are not the current output. Builds are unsigned; no signing credentials are supplied. Compiler licensing must permit the intended distribution.
 
 Development commands:
 

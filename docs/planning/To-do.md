@@ -2,6 +2,14 @@
 
 ## Current Objective
 
+- [x] Pin the library inspector/launch panel, spread metadata across readable sortable columns, and increase header contrast.
+- [x] Restore the last authenticated account securely across restarts, honor logout/revocation, and style the successful callback page.
+- [x] Add playlist difficulty, drag/drop and keyboard ordering for songs/playlists, playlist deletion and song context actions; add library context-menu playlist membership.
+- [x] Automatically sync eligible scores while signed in, including pending retries; mark unsynced server songs on the Library menubar.
+- [x] Prefer embedded synced lyrics; fall back to evenly timed unsynced lyrics, preserving manual lyric editing.
+- [x] Improve rhythm-focused onset selection, reduce competing notes during holds by difficulty, and add deliberate tap chords; preserve existing maps until explicit regeneration.
+- [x] Verify browser/native/API and musical invariants, rebuild dist artifacts, reconcile docs and save handoff. All checks pass; actual Inno output is LANES-0.1.1-x64.exe. Deployment remains an operator action.
+
 - [x] Integrate the external Library Manager: installed detection, contextual desktop/web launch, prompted verified download and silent install, player catalog notice and multiselect sync, provenance/removal rules and server-catalog leaderboards. Rebuild and verify the combined distribution; deploy/apply migrations separately.
 
 - [x] Switch authentication to Google OAuth with database-managed access control; support subpath URL deployments (https://sorryneedboost.com/lanes/public), verify live Google discovery/login redirect, and prepare deployable server configuration.
@@ -26,7 +34,7 @@
 
 - [ ] Deploy the combined Google-authenticated API, manager web UI and manager installer/manifest from dist/server; apply the companion's migration 004 once and game migration 005 after backup. Verify authenticated player sync, admin catalog publishing, Apache subpath links/downloads and canonical boards on production MySQL. See docs/developer/library-manager.md.
 - [ ] Verify the configured Google OAuth credentials and database-managed player/admin assignments on the live service; the earlier Auth0 activation plan is superseded by the recorded Google change.
-- [ ] Apply migrations 001 → 005 on a fresh server (only unapplied versions on existing servers); validate profile images, statistics and catalog boards alongside browser/desktop sign-in.
+- [ ] Apply migrations 001 → 006 on a fresh server (only unapplied versions on existing servers); validate remembered Google consent/renewal/revocation, profile images, statistics and catalog boards. Back up private storage_path/auth/key with MySQL.
 - [ ] Run manual physical-MIDI calibration and musical chart-quality checks across genres and variable tempo.
 - [ ] Validate backup/restore on the actual MySQL/MariaDB deployment runtime.
 - [ ] Choose a signing/distribution policy before public release; builds are currently unsigned.

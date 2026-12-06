@@ -56,6 +56,15 @@ $db->exec(
     ),
 );
 $token = bin2hex(random_bytes(32));
+$db->exec(
+    str_replace(
+        ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
+        ");",
+        file_get_contents(
+            $root . "/server/database/migrations/006_remembered_login.sql",
+        ),
+    ),
+);
 $otherToken = bin2hex(random_bytes(32));
 $db->prepare(
     "INSERT INTO users(id,issuer,subject,display_name,role,created_at) VALUES(?,?,?,?,?,?)",
@@ -77,21 +86,35 @@ $db->prepare(
     "player",
     time(),
 ]);
-$db->prepare("INSERT INTO api_tokens VALUES(?,?,?)")->execute([
-    hash("sha256", $token),
-    "fixture",
-    time() + 300,
-]);
-$db->prepare("INSERT INTO api_tokens VALUES(?,?,?)")->execute([
-    hash("sha256", $otherToken),
-    "other",
-    time() + 300,
-]);
+$db->prepare(
+    "INSERT INTO api_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)",
+)->execute([hash("sha256", $token), "fixture", time() + 300]);
+$db->prepare(
+    "INSERT INTO api_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)",
+)->execute([hash("sha256", $otherToken), "other", time() + 300]);
 $socket = stream_socket_server("tcp://127.0.0.1:0");
 $address = stream_socket_get_name($socket, false);
 fclose($socket);
 $port = (int) substr(strrchr($address, ":"), 1);
 $base = "http://127.0.0.1:" . $port;
+$providerSocket = stream_socket_server("tcp://127.0.0.1:0");
+$providerAddress = stream_socket_get_name($providerSocket, false);
+fclose($providerSocket);
+$providerBase = "http://" . $providerAddress;
+file_put_contents($tmp . "/provider-state.json", '"valid"');
+file_put_contents(
+    $tmp . "/provider.php",
+    '<?php header("Content-Type: application/json"); $base="http://".$_SERVER["HTTP_HOST"]; if(str_contains($_SERVER["REQUEST_URI"],".well-known")) {echo json_encode(["issuer"=>$base,"token_endpoint"=>$base."/token","token_endpoint_auth_methods_supported"=>["client_secret_basic"]]);} else { $state=json_decode(file_get_contents(__DIR__."/provider-state.json")); if($state==="valid") echo json_encode(["access_token"=>"fixture-provider-access","token_type"=>"Bearer"]); else {http_response_code($state==="revoked"?400:503);echo json_encode(["error"=>$state==="revoked"?"invalid_grant":"temporarily_unavailable"]);} }',
+);
+$provider = proc_open(
+    [PHP_BINARY, "-S", $providerAddress, $tmp . "/provider.php"],
+    [
+        0 => ["pipe", "r"],
+        1 => ["file", $tmp . "/provider.log", "a"],
+        2 => ["file", $tmp . "/provider.log", "a"],
+    ],
+    $providerPipes,
+);
 file_put_contents(
     $tmp . "/config.php",
     "<?php return " .
@@ -100,6 +123,9 @@ file_put_contents(
                 "base_url" => $base,
                 "db_dsn" => "sqlite:" . $tmp . "/test.db",
                 "storage_path" => $tmp . "/storage",
+                "oidc_issuer" => $providerBase,
+                "oidc_client_id" => "isolated-fixture",
+                "oidc_client_secret" => "isolated-fixture-secret",
             ],
             true,
         ) .
@@ -118,6 +144,8 @@ $process = proc_open(
         "extension=gd",
         "-d",
         "extension=curl",
+        "-d",
+        "extension=openssl",
         "-S",
         "127.0.0.1:" . $port,
         "-t",
@@ -179,8 +207,8 @@ try {
     test(
         (int) $db
             ->query("SELECT MAX(version) FROM schema_migrations")
-            ->fetchColumn() === 5,
-        "migrations 002 through 005 on schema-1 fixture",
+            ->fetchColumn() === 6,
+        "migrations 002 through 006 on schema-1 fixture",
     );
     test(req("/health")[0] === 200, "health route");
     test(req("/profile")[0] === 401, "authentication required");
@@ -411,6 +439,15 @@ try {
         "reject manipulated score",
     );
     test(req("/runs", "POST", $run, $token)[0] === 200, "score submission");
+    test(
+        req(
+            "/runs",
+            "POST",
+            [...$run, "expectedUserId" => "other"],
+            $token,
+        )[0] === 409,
+        "score cannot be reassigned during account switch",
+    );
     test(
         req("/runs", "POST", $run, $token)[1]["duplicate"] === true,
         "idempotent score retry",
@@ -653,6 +690,95 @@ try {
         ])[0] === 401,
         "replayed login ticket rejected",
     );
+    require_once $root . "/server/src/bootstrap.php";
+    require_once $root . "/server/src/remember.php";
+    $fixtureConfig = require $tmp . "/config.php";
+    $db->prepare(
+        "INSERT INTO oidc_grants(user_id,refresh_cipher,checked_at) VALUES(?,?,?)",
+    )->execute([
+        "fixture",
+        \Lanes\authCipher(
+            $fixtureConfig,
+            "fixture-provider-refresh",
+            "grant:fixture",
+        ),
+        0,
+    ]);
+    $db->prepare("INSERT INTO login_tickets VALUES(?,?,?,?)")->execute([
+        hash("sha256", $code),
+        "fixture",
+        $challenge,
+        time() + 90,
+    ]);
+    $remembered = req("/auth/exchange", "POST", [
+        "code" => $code,
+        "verifier" => $verifier,
+        "remember" => true,
+    ]);
+    test(
+        $remembered[0] === 200 &&
+            isset($remembered[1]["remember"]) &&
+            $remembered[1]["user"]["id"] === "fixture",
+        "desktop exchange issues remembered credential",
+    );
+    $secret = $remembered[1]["remember"];
+    $renewed = req("/auth/refresh", "POST", ["remember" => $secret]);
+    test(
+        $renewed[0] === 200 &&
+            $renewed[1]["remember"] !== $secret &&
+            $renewed[1]["expiresIn"] === 3600,
+        "real OIDC refresh and remembered-secret rotation",
+    );
+    $recovered = req("/auth/refresh", "POST", ["remember" => $secret]);
+    test(
+        $recovered[0] === 200 &&
+            $recovered[1]["remember"] === $renewed[1]["remember"],
+        "lost refresh response can recover inside rotation grace",
+    );
+    test(
+        req("/auth/session", "GET", null, $renewed[1]["token"])[1]["user"][
+            "id"
+        ] === "fixture",
+        "public session returns account without credentials",
+    );
+    test(
+        req("/auth/refresh", "POST", [])[0] === 403,
+        "cookie refresh requires same origin",
+    );
+    file_put_contents($tmp . "/provider-state.json", '"offline"');
+    $db->exec("UPDATE oidc_grants SET checked_at=0");
+    test(
+        req("/auth/refresh", "POST", [
+            "remember" => $renewed[1]["remember"],
+        ])[0] === 503 &&
+            (int) $db
+                ->query("SELECT revoked FROM remembered_sessions LIMIT 1")
+                ->fetchColumn() === 0,
+        "provider outage preserves remembered account",
+    );
+    file_put_contents($tmp . "/provider-state.json", '"revoked"');
+    test(
+        req("/auth/refresh", "POST", [
+            "remember" => $renewed[1]["remember"],
+        ])[0] === 401,
+        "provider invalidation requires fresh login",
+    );
+    test(
+        req("/auth/session", "GET", null, $renewed[1]["token"])[0] === 401,
+        "provider revocation also invalidates active access token",
+    );
+    $db->exec("UPDATE oidc_grants SET invalidated=0");
+    file_put_contents($tmp . "/provider-state.json", '"valid"');
+    $logoutSession = \Lanes\createRemembered($db, $fixtureConfig, "fixture");
+    test(
+        req("/auth/logout", "POST", [
+            "remember" => $logoutSession["credential"],
+        ])[0] === 200 &&
+            req("/auth/refresh", "POST", [
+                "remember" => $logoutSession["credential"],
+            ])[0] === 401,
+        "logout revokes remembered device even without access token",
+    );
     test(req("/auth/logout", "POST", [], $token)[0] === 200, "logout");
     test(
         req("/profile", "GET", null, $token)[0] === 401,
@@ -676,6 +802,14 @@ try {
         $root . "/server/database/rollback/005_catalog_leaderboards.sql",
     );
     $rollback005 = str_replace(" ON charts;", ";", $rollback005);
+    $rollback006 = str_replace(
+        " ON api_tokens;",
+        ";",
+        file_get_contents(
+            $root . "/server/database/rollback/006_remembered_login.sql",
+        ),
+    );
+    $restored->exec($rollback006);
     $restored->exec($rollback005);
     $restored->exec(
         file_get_contents(
@@ -714,6 +848,8 @@ try {
     $restored = null;
     echo "HTTP integration passed. Production MySQL and real identity-provider login still require deployment verification.\n";
 } finally {
+    proc_terminate($provider);
+    proc_close($provider);
     proc_terminate($process);
     proc_close($process);
     $db = null;

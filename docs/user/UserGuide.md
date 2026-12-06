@@ -25,6 +25,10 @@ Long notes have a connected head and tail. Press at the head and keep the keyboa
 
 Choose Import music and select one or several audio files. The app decodes audio locally, detects transients and rhythm, estimates tempo, and creates all four maps. Supported formats depend on the installed audio decoder; WAV, MP3, Ogg, FLAC, and M4A can be selected. A specific codec may need conversion to WAV if decoding fails.
 
+The analyzer favors clear attacks relative to the surrounding sound, so quieter beats can matter too. Higher levels add selected two-note tap chords (and occasional three-note Pro chords). Beginner remains single-note. Extra taps are sparse while you hold a long note, increasing with difficulty. Automatic maps are a starting point; different musical styles still benefit from manual review. Existing maps stay unchanged. For an imported song, **Regenerate note maps…** in the right inspector offers an explicit replacement of all four maps, preserving metadata, lyrics and score history; custom maps are replaced only after confirmation.
+
+Library rows show album, year, track, length, BPM, sample rate, bitrate and your best score in separate columns; title and artist stay together. Click column labels to sort, and click again to reverse. Sort preference saves on this device. The song list scrolls independently while the right inspector and **Play track** stay available. Narrow windows allow horizontal scrolling through metadata.
+
 Tracks must be 3 seconds to 30 minutes long and no larger than 100 MB. Silence or recordings without detectable attacks can be rejected. The tempo estimate can have half/double-time ambiguity, and dense or changing-tempo music can produce imperfect maps. Sustained energy can generate holds in all four difficulty maps; short attacks stay taps. This is a heuristic, so review maps by listening and playing.
 
 Existing tap-only maps stay stable. Select an older track and choose **Add hold notes to maps** to reanalyze its local audio for all four difficulties. Practice tracks use the updated practice maps. Previous results remain in session history and existing server leaderboards retain their original chart hashes; updated maps use separate boards. Export JSON before upgrading if you want to restore the original maps later. Reimporting identical audio alone does not update existing maps.
@@ -41,6 +45,8 @@ Select a track and choose **Edit metadata** to fill in or correct these fields. 
 
 Select a song in Library, choose **Edit metadata**, then **Import lyrics** under Timed lyrics. Select a UTF-8 `.lrc` or `.srt` file and choose **Save metadata**. **Replace lyrics** changes the draft file, **Remove lyrics** clears it, and Cancel discards those changes. Each song keeps its own parsed lyrics in local library.json and JSON backups; lyrics are never sent to the server.
 
+Audio imports also read ID3 synced lyrics (SYLT). If usable synced lyrics are absent, unsynced lyrics (USLT) receive evenly spaced line timestamps over the song; these are estimates, not vocal recognition. Embedded LRC timestamps are retained when valid. **Read file tags** can fill missing lyrics on older imports without replacing existing lyrics. Use the Library Manager lyric editor to refine estimated timings.
+
 LRC accepts `[mm:ss]`, fractional seconds, repeated timestamps, common metadata headers and a millisecond `[offset:...]`. A positive LRC offset brings lines forward; an empty timestamped line ends the previous phrase for an instrumental break. SRT accepts numbered or unnumbered `hh:mm:ss,mmm --> hh:mm:ss,mmm` cues and multiline text. SRT end times clear the highlight during gaps. Files are limited to 1 MB, 5,000 timed lines and 1,000 characters per line. Invalid imports leave the existing draft intact. This is line timing; word-level karaoke tags are not interpreted.
 
 Lyrics appear to the left of the highway. Upcoming lines arrive from above and move downward, with the current line highlighted in the middle. Timing follows song playback, including count-in, pause/resume and retry; input calibration does not shift the lyrics. Long lines are shortened visually to fit their row. Songs without lyrics use the space for gameplay.
@@ -53,7 +59,7 @@ The desktop manager reads the current game library into its own workspace. To re
 
 ## Playlists
 
-Open Playlists, choose New playlist, enter a name, and add tracks from the library. Up and down arrows change order; X removes a track from that playlist. Play playlist starts the first track. Next track advances through the selected playlist. Playlist membership and order are local to this device.
+Open Playlists, choose New playlist, enter a name, and add tracks from the library. Drag songs to reorder them, or use the up/down arrows; X removes a song from that playlist. Playlist cards can also be dragged or reordered with their arrows. **Play difficulty** selects the saved difficulty for the session. Play playlist starts the first track, and Next track advances through the selected playlist. Right-click a song or playlist for playback, ordering, removal and manager actions. **Delete** asks you to confirm removing the playlist; its songs stay in your library. In Library, right-click a song and choose **Add to playlist…** to add it to an existing or new playlist. All playlist data stays local.
 
 ## Keyboard and MIDI
 
@@ -85,15 +91,15 @@ Images apply locally immediately. To upload them to your organization profile, c
 
 ## Online profiles and leaderboards
 
-Your operator supplies the API base URL, such as `https://lanes.example.com/api` or a URL ending in `/lanes/public/api`. Save it in Settings, then use Sign in with SSO from Profile. Google identifies your account; LANES stores player/admin access in its database. Desktop sign-in opens your system browser and returns to LANES; sign-in expires after eight hours or when the desktop app closes.
+Your operator supplies the API base URL, such as `https://lanes.example.com/api` or a URL ending in `/lanes/public/api`. Save it in Settings, then use Sign in with SSO from Profile. Google identifies your account; LANES stores player/admin access in its database. Desktop sign-in opens your system browser and returns to LANES; the confirmation page tells you when you can close it. On an updated server, the last account reconnects automatically after restarting. Initial sign-in may request permission to remember access. Explicit Sign out, revoked authorization or an expired remembered device requires a fresh sign-in. A remembered device expires after 90 days without renewal. When temporarily offline, **Continue as…** retries the remembered account without opening a browser. Loading online artwork remains an explicit action.
 
 The operator manages LANES access and administrator assignments on the service. Google account/profile data does not grant administrator rights. Sign out ends the LANES session while your Google browser session may remain active.
 
-Players see a small **server songs available** button in the sidebar when published songs are missing locally. Open it, or choose **Library → Sync server library…**, to review the list. Every missing song starts checked; uncheck songs or use the select-all checkbox, then choose **Sync from server**. LANES downloads verified audio with the published metadata, covers, lyrics and four note maps. Successful downloads remain available if another selected song fails; retry the rest. Different local maps are offered unchecked and only replaced if explicitly selected.
+Players see a small **server songs available** button in the sidebar and a lime dot on the titlebar **Library** menu when published songs are missing locally. Open the button, or choose **Library → Sync server library…**, to review the list. Every missing song starts checked; uncheck songs or use the select-all checkbox, then choose **Sync from server**. LANES downloads verified audio with the published metadata, covers, lyrics and four note maps. Successful downloads remain available if another selected song fails; retry the rest. Different local maps are offered unchecked and only replaced if explicitly selected.
 
 Untouched server downloads follow newer published revisions. When an administrator removes a song, their keep/remove-downloads choice applies only to unchanged managed copies. Your own imports, edited songs and score history remain. Favorites do not make a managed copy independent; reimporting the original audio does. Failed refreshes never imply a server removal. Restored songs become available again. The manager's shared catalog is also visible to players; publication/removal controls require an administrator.
 
-Finished runs save locally first and attempt to sync when a server is configured. Sync score on the result screen retries an upload; retries do not duplicate a run. Profile statistics on the server aggregate submitted runs. The profile's session counters in the app describe this device's recent local history (up to 2,000 runs).
+Finished runs save locally first. While signed in, eligible scores upload automatically and the results screen shows their status. Temporary failures stay queued in local history and retry when the same account/server reconnects or on the next retry interval, including after restart. Private, removed or changed maps remain local with an explanation. Scores played anonymously are not automatically assigned to a later account; **Sync score** offers a manual submission. A queued score cannot transfer between accounts. Retries do not duplicate a run. Profile statistics on the server aggregate submitted runs. The profile's session counters describe this device's recent local history (up to 2,000 runs).
 
 Leaderboards list active server songs, including songs you have not downloaded. Each board compares the current published map and difficulty, with one best score per player. Private maps and older published maps remain playable and retain local results, but cannot submit to the current board. These are community submissions, not verified competitive scores. No invented scores are displayed when offline or when a board is empty. A server connection and sign-in are required.
 
@@ -104,6 +110,8 @@ The installed app stores `settings.json`, `library.json`, `playlists.json`, `pro
 Settings → Export JSON downloads metadata, playlists, preferences, artwork, and recent results in format version 1. Audio is excluded. Import JSON replaces those local records after validation. Export a backup before importing. To move the library to another machine, keep the local media folder too, or reimport the same audio files.
 
 The browser preview stores JSON in localStorage and audio blobs in IndexedDB. Clearing browser site data removes that preview's collection. The preview does not read the desktop's files.
+
+Remembered desktop login uses a separate Windows-protected `account.enc` file, outside the JSON stores and exports. Moving a JSON backup does not sign another computer in. Browser login uses HttpOnly cookies. Sign out clears the local remembered login even when offline; reconnect and sign out while online to revoke that device on the server as well.
 
 ## Troubleshooting
 

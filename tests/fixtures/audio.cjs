@@ -5,7 +5,7 @@ function frame(id, data) {
   h.writeUInt32BE(data.length, 4);
   return Buffer.concat([h, data]);
 }
-function id3(cover) {
+function id3(cover, { syncedLyrics, unsyncedLyrics } = {}) {
   const text = (id, s) =>
     frame(id, Buffer.concat([Buffer.from([3]), Buffer.from(s, "utf8")]));
   const frames = [
@@ -15,6 +15,33 @@ function id3(cover) {
     text("TRCK", "3/12"),
     text("TYER", "2020"),
   ];
+  if (syncedLyrics)
+    frames.push(
+      frame(
+        "SYLT",
+        Buffer.concat([
+          Buffer.from([3]),
+          Buffer.from("eng"),
+          Buffer.from([2, 1, 0]),
+          ...syncedLyrics.flatMap(([timestamp, text]) => {
+            const time = Buffer.alloc(4);
+            time.writeUInt32BE(timestamp);
+            return [Buffer.from(text + "\0", "utf8"), time];
+          }),
+        ]),
+      ),
+    );
+  if (unsyncedLyrics)
+    frames.push(
+      frame(
+        "USLT",
+        Buffer.concat([
+          Buffer.from([3]),
+          Buffer.from("eng\0"),
+          Buffer.from(unsyncedLyrics, "utf8"),
+        ]),
+      ),
+    );
   if (cover)
     frames.push(
       frame(
@@ -42,7 +69,13 @@ function chunk(id, bytes) {
     ...(bytes.length % 2 ? [Buffer.from([0])] : []),
   ]);
 }
-function toneWav({ tagged = true, cover, duration = 8 } = {}) {
+function toneWav({
+  tagged = true,
+  cover,
+  duration = 8,
+  syncedLyrics,
+  unsyncedLyrics,
+} = {}) {
   const sr = 44100,
     n = Math.floor(sr * duration),
     pcm = Buffer.alloc(n * 2),
@@ -67,7 +100,8 @@ function toneWav({ tagged = true, cover, duration = 8 } = {}) {
     );
   }
   const chunks = [chunk("fmt ", fmt), chunk("data", pcm)];
-  if (tagged) chunks.push(chunk("id3 ", id3(cover)));
+  if (tagged)
+    chunks.push(chunk("id3 ", id3(cover, { syncedLyrics, unsyncedLyrics })));
   const body = Buffer.concat(chunks),
     head = Buffer.alloc(12);
   head.write("RIFF");

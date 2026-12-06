@@ -108,3 +108,13 @@ lyrics and side panel together under CSP. Synthetic native theme noise is a prio
 large-image regression fixture, not production artwork. Inspected OS-temp
 lanes-play-{desktop,1024,390}.png and lanes-desktop-game.png, plus the active canvas
 client's screenshot/text. No new generated art or screenshot assets are shipped.
+
+2026-11-27: Inspected the 1586×992 pinned library at the bottom of an 80-song
+collection, readable horizontal metadata/translucent sort labels, ordered playlist
+cards and song rows, plus the branded 1000×750 sign-in confirmation. The Library
+titlebar dot uses the existing lime accent. The launch footer stays available
+while the inspector body and collection scroll separately. A growing playlist
+context form is clamped back into the viewport. Playwright verifies those flows,
+390px behavior and actual native account restoration. Evidence stays in OS temp:
+lanes-workspace-{pinned,playlists}.png, lanes-login-confirmation.png,
+lanes-returning-account.png and lanes-workspace-game-client/{shot-1.png,state-1.json}.

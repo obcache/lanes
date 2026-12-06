@@ -48,7 +48,9 @@ import {
   readStore,
   downloadCatalogAudio,
   removeCatalogAudio,
+  authStatus,
 } from "./core/storage";
+import { ApiError, type AuthStatus } from "./shared/auth";
 import { demoTracks } from "./core/demo";
 import Library from "./components/Library";
 import Playlists from "./components/Playlists";
@@ -67,6 +69,7 @@ import { useImageUrl } from "./core/images";
 import { PlayerAvatar } from "./components/ui";
 import {
   LibraryManagerContext,
+  LibraryPlaylistContext,
   LibraryMenu,
   ManagerContextSurface,
 } from "./components/LibraryManager";
@@ -116,6 +119,11 @@ export default function App() {
   const [deviceAccessOpen, setDeviceAccessOpen] = useState(false),
     midiError = useMidiError();
   const [navOpen, setNavOpen] = useState(false);
+  const [account, setAccount] = useState<AuthStatus>({ connected: false });
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const runsWrites = useRef<Promise<void>>(Promise.resolve());
+  const scoreUploads = useRef(new Map<string, Promise<void>>());
   const sidebar = useRef<HTMLElement>(null);
   const autoHideNav = !!playing && !state.settings.playNavPinned;
   useEffect(() => {
@@ -138,6 +146,7 @@ export default function App() {
   const stateRef = useRef(state);
   const provenance = useRef<CatalogState>({ schemaVersion: 1, entries: [] });
   const libraryWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const playlistWrites = useRef<Promise<void>>(Promise.resolve());
   const [catalog, setCatalog] = useState<CatalogSnapshot | null>(null),
     [catalogError, setCatalogError] = useState(""),
     [catalogLoading, setCatalogLoading] = useState(false),
@@ -150,6 +159,29 @@ export default function App() {
   const themeUrl = useImageUrl(state.profile.theme);
   stateRef.current = state;
   const notify = useCallback((s: string) => setMessage(s), []);
+  const refreshAccount = useCallback(async () => {
+    const base = stateRef.current.settings.apiUrl;
+    const status = await authStatus(base);
+    if (stateRef.current.settings.apiUrl === base) {
+      accountRef.current = status;
+      setAccount(status);
+    }
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    accountRef.current = { connected: false };
+    setAccount({ connected: false });
+    void refreshAccount().catch(() => {});
+    const refresh = () => void refreshAccount().catch(() => {});
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("lanes-auth-changed", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("lanes-auth-changed", refresh);
+    };
+  }, [ready, state.settings.apiUrl, refreshAccount]);
   useEffect(() => {
     if (!state.settings.midiAccessAllowed) {
       disconnectMidi();
@@ -463,48 +495,191 @@ export default function App() {
     },
     [save],
   );
-  const changePlaylists = useCallback(
-    (playlists: Playlist[]) => {
-      setState((s) => ({ ...s, playlists }));
-      save("playlists", { schemaVersion: 1, playlists });
-    },
-    [save],
-  );
-  const sync = useCallback(async (run: Run) => {
-    const s = stateRef.current,
-      t = s.tracks.find((t) => t.id === run.trackId);
-    if (!t) throw Error("Track no longer exists.");
-    const serializedChart = JSON.stringify(t.charts[run.difficulty]);
-    const chartHash = await hash(serializedChart);
-    if (chartHash !== run.chartHash)
-      throw Error(
-        "This result used an earlier local map. Its score remains in local history.",
-      );
-    await api(s.settings.apiUrl, "/charts", "POST", {
-      trackId: t.id,
-      title: t.title,
-      artist: t.artist.trim() || "Unknown artist",
-      duration: t.duration,
-      chartHash,
-      chart: t.charts[run.difficulty],
-      serializedChart,
-    });
-    await api(s.settings.apiUrl, "/runs", "POST", run);
+  const persistPlaylists = useCallback((playlists: Playlist[]) => {
+    const valid = PlaylistsSchema.parse({ schemaVersion: 1, playlists });
+    stateRef.current = { ...stateRef.current, playlists: valid.playlists };
+    setState((s) => ({ ...s, playlists }));
+    const next = playlistWrites.current
+      .catch(() => {})
+      .then(() => writeStore("playlists", valid));
+    playlistWrites.current = next;
+    return next;
   }, []);
+  const changePlaylists = (playlists: Playlist[]) => {
+    void persistPlaylists(playlists).catch((e) =>
+      notify(`Could not save playlists: ${String(e)}`),
+    );
+  };
+  async function addToPlaylist(track: string, playlist: string) {
+    const current = stateRef.current.playlists.find((p) => p.id === playlist);
+    if (!current || !stateRef.current.tracks.some((t) => t.id === track))
+      throw Error("Song or playlist no longer exists.");
+    if (current.trackIds.includes(track)) return;
+    await persistPlaylists(
+      stateRef.current.playlists.map((p) =>
+        p.id === playlist ? { ...p, trackIds: [...p.trackIds, track] } : p,
+      ),
+    );
+    notify(`Added to ${current.name}.`);
+  }
+  async function createPlaylistWithTrack(name: string, track: string) {
+    if (!name.trim() || !stateRef.current.tracks.some((t) => t.id === track))
+      throw Error("Enter a playlist name and choose an existing song.");
+    await persistPlaylists([
+      ...stateRef.current.playlists,
+      { id: crypto.randomUUID(), name: name.trim(), trackIds: [track] },
+    ]);
+    notify(`Created ${name.trim()} and added the song.`);
+  }
+  const persistRuns = useCallback((runs: Run[]) => {
+    const checked = RunsSchema.parse({ schemaVersion: 1, runs }).runs;
+    stateRef.current = { ...stateRef.current, runs: checked };
+    setState((s) => ({ ...s, runs: checked }));
+    const task = runsWrites.current
+      .catch(() => {})
+      .then(() => writeStore("runs", { schemaVersion: 1, runs: checked }));
+    runsWrites.current = task;
+    return task;
+  }, []);
+  const uploadScore = useCallback(
+    async (run: Run) => {
+      const s = stateRef.current,
+        t = s.tracks.find((t) => t.id === run.trackId);
+      if (!t)
+        throw new ApiError(409, "Track no longer exists. Result kept locally.");
+      const account = await authStatus(s.settings.apiUrl);
+      if (!account.connected || !account.user)
+        throw new ApiError(401, "Sign in to sync this score.");
+      if (
+        run.online &&
+        (run.online.userId !== account.user.id ||
+          run.online.server !== catalogServer(s.settings.apiUrl))
+      )
+        throw new ApiError(
+          409,
+          "This result belongs to another account or server.",
+        );
+      const serializedChart = JSON.stringify(t.charts[run.difficulty]);
+      const chartHash = await hash(serializedChart);
+      if (chartHash !== run.chartHash)
+        throw new ApiError(
+          409,
+          "This result used an earlier local map. Its score remains in local history.",
+        );
+      await api(s.settings.apiUrl, "/charts", "POST", {
+        trackId: t.id,
+        title: t.title,
+        artist: t.artist.trim() || "Unknown artist",
+        duration: t.duration,
+        chartHash,
+        chart: t.charts[run.difficulty],
+        serializedChart,
+      });
+      await api(s.settings.apiUrl, "/runs", "POST", {
+        ...run,
+        expectedUserId: account.user.id,
+      });
+      const current = stateRef.current.runs.find((r) => r.id === run.id);
+      if (current)
+        await persistRuns(
+          stateRef.current.runs.map((r) =>
+            r.id === run.id
+              ? {
+                  ...r,
+                  online: {
+                    server: catalogServer(s.settings.apiUrl),
+                    userId: account.user!.id,
+                    state: "synced",
+                  },
+                }
+              : r,
+          ),
+        );
+    },
+    [persistRuns],
+  );
+  const sync = useCallback(
+    (run: Run) => {
+      const existing = scoreUploads.current.get(run.id);
+      if (existing) return existing;
+      const saved = stateRef.current.runs.find((r) => r.id === run.id) ?? run;
+      const task = uploadScore(saved).finally(() =>
+        scoreUploads.current.delete(run.id),
+      );
+      scoreUploads.current.set(run.id, task);
+      return task;
+    },
+    [uploadScore],
+  );
+  const drainScores = useCallback(async () => {
+    const auth = accountRef.current,
+      base = catalogServer(stateRef.current.settings.apiUrl);
+    if (!auth.connected || !auth.user) return;
+    const pending = stateRef.current.runs.filter(
+      (r) =>
+        r.online?.state === "pending" &&
+        r.online.server === base &&
+        r.online.userId === auth.user!.id,
+    );
+    for (const run of pending) {
+      if (
+        accountRef.current.user?.id !== auth.user.id ||
+        catalogServer(stateRef.current.settings.apiUrl) !== base
+      )
+        break;
+      try {
+        await sync(run);
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          [400, 403, 404, 409, 422].includes(error.status)
+        ) {
+          await persistRuns(
+            stateRef.current.runs.map((r) =>
+              r.id === run.id && r.online
+                ? {
+                    ...r,
+                    online: {
+                      ...r.online,
+                      state: "blocked",
+                      message: error.message.slice(0, 500),
+                    },
+                  }
+                : r,
+            ),
+          );
+          continue;
+        }
+        break; // Offline or expired session: keep pending for a later retry.
+      }
+    }
+  }, [sync, persistRuns]);
+  useEffect(() => {
+    if (!ready || !account.connected) return;
+    void drainScores().catch(() => {});
+    const timer = setInterval(() => void drainScores().catch(() => {}), 30000);
+    return () => clearInterval(timer);
+  }, [ready, account.connected, account.user?.id, drainScores]);
   const complete = useCallback(
     async (run: Run) => {
-      const runs = [...stateRef.current.runs, run].slice(-2000);
-      await writeStore("runs", { schemaVersion: 1, runs });
-      setState((s) => ({ ...s, runs }));
-      if (stateRef.current.settings.apiUrl) {
-        try {
-          await sync(run);
-        } catch (error) {
-          notify(`Result saved locally. Online sync: ${String(error)}`);
-        }
-      }
+      const auth = accountRef.current,
+        base = catalogServer(stateRef.current.settings.apiUrl);
+      const saved: Run = {
+        ...run,
+        ...(base && auth.user && (auth.connected || auth.remembered)
+          ? {
+              online: {
+                server: base,
+                userId: auth.user.id,
+                state: "pending" as const,
+              },
+            }
+          : {}),
+      };
+      await persistRuns([...stateRef.current.runs, saved].slice(-2000));
+      await drainScores();
     },
-    [sync, notify],
+    [persistRuns, drainScores],
   );
   async function imports(files: FileList) {
     if (busy) return;
@@ -540,7 +715,11 @@ export default function App() {
   }
   async function exportData() {
     try {
-      await libraryWrites.current.catch(() => {});
+      await Promise.all(
+        [libraryWrites.current, playlistWrites.current, runsWrites.current].map(
+          (task) => task.catch(() => {}),
+        ),
+      );
       const s = stateRef.current,
         data = JSON.stringify(
           {
@@ -574,7 +753,7 @@ export default function App() {
   async function upgradeMaps(track: Track) {
     if (busy) return;
     try {
-      setBusy("Analyzing sustained sounds for hold notes…");
+      setBusy("Analyzing attacks, accents and sustained notes…");
       const analyzed = track.id.startsWith("demo-")
         ? demoTracks.find((t) => t.id === track.id)!
         : await importMusic(
@@ -590,7 +769,7 @@ export default function App() {
         catalog: stored,
       }));
       notify(
-        "Four maps updated with sustain analysis. Previous scores remain in session history.",
+        "Four maps regenerated with rhythm, chords and holds. Previous scores remain in session history.",
       );
     } catch (e) {
       notify(String(e));
@@ -639,17 +818,16 @@ export default function App() {
         notify(
           "Imported metadata references local media. Keep the media folder or reimport missing audio.",
         );
+      const priorPlaylistWrites = playlistWrites.current,
+        priorRunsWrites = runsWrites.current;
       const operation = libraryWrites.current
         .catch(() => {})
         .then(async () => {
-          await Promise.all([
-            writeStore("settings", settings),
-            writeStore("library", library),
-            writeStore("playlists", playlists),
-            writeStore("profile", profile),
-            writeStore("runs", runs),
-            writeStore("catalog", downloaded),
-          ]);
+          await Promise.all(
+            [priorPlaylistWrites, priorRunsWrites].map((task) =>
+              task.catch(() => {}),
+            ),
+          );
           provenance.current = downloaded;
           const imported = {
             settings,
@@ -660,8 +838,18 @@ export default function App() {
           };
           stateRef.current = imported;
           setState(imported);
+          await Promise.all([
+            writeStore("settings", settings),
+            writeStore("library", library),
+            writeStore("playlists", playlists),
+            writeStore("profile", profile),
+            writeStore("runs", runs),
+            writeStore("catalog", downloaded),
+          ]);
         });
       libraryWrites.current = operation;
+      playlistWrites.current = operation;
+      runsWrites.current = operation;
       await operation;
       notify("Local JSON backup imported.");
     } catch (e) {
@@ -700,336 +888,370 @@ export default function App() {
         opening: managerOpening,
       }}
     >
-      <ManagerContextSurface>
-        <div
-          className={`app ${state.profile.background ? "has-background" : ""} ${state.profile.theme ? "has-theme" : ""}`}
-          style={
-            {
-              ...(state.profile.background
-                ? {
-                    backgroundImage: `linear-gradient(#0c0d1280,#0c0d12b0),url("${state.profile.background}")`,
-                    backgroundSize: "cover",
-                    backgroundPosition: "center",
-                  }
-                : {}),
-              ...(themeUrl && state.profile.theme
-                ? { "--theme-image": `url("${themeUrl}")` }
-                : {}),
-            } as CSSProperties
-          }
-        >
-          <div className="titlebar">
-            <span>
-              LANES{" "}
-              <small> / {playing ? "NOW PLAYING" : page.toUpperCase()}</small>
-            </span>
-            <LibraryMenu
-              request={{
-                page: page === "playlists" ? "playlists" : "library",
-                track: state.tracks.some((t) => t.id === selected)
-                  ? selected
-                  : undefined,
-              }}
-              onCatalog={showCatalog}
-            />
-            {window.lanes ? (
-              <div className="window-controls">
-                <button
-                  aria-label="Minimize"
-                  onClick={() => window.lanes?.window("minimize")}
-                >
-                  <Minus size={15} />
-                </button>
-                <button
-                  aria-label="Maximize"
-                  onClick={() => window.lanes?.window("maximize")}
-                >
-                  <Square size={12} />
-                </button>
-                <button
-                  aria-label="Close"
-                  onClick={() => window.lanes?.window("close")}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            ) : (
-              <span className="preview-label">Browser preview</span>
-            )}
-          </div>
+      <LibraryPlaylistContext.Provider
+        value={{
+          playlists: state.playlists,
+          add: addToPlaylist,
+          create: createPlaylistWithTrack,
+        }}
+      >
+        <ManagerContextSurface>
           <div
-            className={`app-body ${playing ? "play-mode" : ""} ${autoHideNav ? "nav-auto-hide" : ""} ${navOpen ? "nav-open" : ""}`}
+            className={`app ${state.profile.background ? "has-background" : ""} ${state.profile.theme ? "has-theme" : ""}`}
+            style={
+              {
+                ...(state.profile.background
+                  ? {
+                      backgroundImage: `linear-gradient(#0c0d1280,#0c0d12b0),url("${state.profile.background}")`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                    }
+                  : {}),
+                ...(themeUrl && state.profile.theme
+                  ? { "--theme-image": `url("${themeUrl}")` }
+                  : {}),
+              } as CSSProperties
+            }
           >
-            {autoHideNav && !navOpen ? (
-              <button
-                className="nav-reveal"
-                aria-label="Show navigation"
-                aria-controls="main-navigation"
-                aria-expanded={false}
-                onClick={() => {
-                  setNavOpen(true);
-                  requestAnimationFrame(() =>
-                    sidebar.current
-                      ?.querySelector<HTMLButtonElement>(".nav-pin")
-                      ?.focus(),
-                  );
+            <div className="titlebar">
+              <span>
+                LANES{" "}
+                <small> / {playing ? "NOW PLAYING" : page.toUpperCase()}</small>
+              </span>
+              <LibraryMenu
+                unreadCount={missingCount}
+                request={{
+                  page: page === "playlists" ? "playlists" : "library",
+                  track: state.tracks.some((t) => t.id === selected)
+                    ? selected
+                    : undefined,
                 }}
-              >
-                <PanelLeftOpen size={20} />
-              </button>
-            ) : null}
-            <aside
-              id="main-navigation"
-              ref={sidebar}
-              className="sidebar"
-              inert={autoHideNav && !navOpen}
-              onFocusCapture={() => setNavOpen(true)}
-              onBlurCapture={(event) => {
-                if (
-                  !event.currentTarget.contains(event.relatedTarget) &&
-                  !event.currentTarget.matches(":hover")
-                )
-                  setNavOpen(false);
-              }}
+                onCatalog={showCatalog}
+              />
+              {window.lanes ? (
+                <div className="window-controls">
+                  <button
+                    aria-label="Minimize"
+                    onClick={() => window.lanes?.window("minimize")}
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <button
+                    aria-label="Maximize"
+                    onClick={() => window.lanes?.window("maximize")}
+                  >
+                    <Square size={12} />
+                  </button>
+                  <button
+                    aria-label="Close"
+                    onClick={() => window.lanes?.window("close")}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ) : (
+                <span className="preview-label">Browser preview</span>
+              )}
+            </div>
+            <div
+              className={`app-body ${playing ? "play-mode" : ""} ${autoHideNav ? "nav-auto-hide" : ""} ${navOpen ? "nav-open" : ""}`}
             >
-              {playing ? (
+              {autoHideNav && !navOpen ? (
                 <button
-                  className="nav-pin"
-                  aria-label={
-                    state.settings.playNavPinned
-                      ? "Unpin navigation"
-                      : "Pin navigation"
-                  }
-                  aria-pressed={state.settings.playNavPinned}
+                  className="nav-reveal"
+                  aria-label="Show navigation"
+                  aria-controls="main-navigation"
+                  aria-expanded={false}
                   onClick={() => {
-                    setNavOpen(false);
-                    void changeSettings({
-                      ...stateRef.current.settings,
-                      playNavPinned: !stateRef.current.settings.playNavPinned,
-                    });
+                    setNavOpen(true);
+                    requestAnimationFrame(() =>
+                      sidebar.current
+                        ?.querySelector<HTMLButtonElement>(".nav-pin")
+                        ?.focus(),
+                    );
                   }}
                 >
-                  {state.settings.playNavPinned ? (
-                    <PinOff size={17} />
-                  ) : (
-                    <Pin size={17} />
-                  )}
-                  <span>
-                    {state.settings.playNavPinned
-                      ? "Auto-hide"
-                      : "Pin navigation"}
-                  </span>
+                  <PanelLeftOpen size={20} />
                 </button>
               ) : null}
-              <button
-                className="brand"
-                aria-label="LANES library"
-                onClick={() => {
-                  setPlaying(null);
-                  changeSettings({ ...state.settings, lastPage: "library" });
+              <aside
+                id="main-navigation"
+                ref={sidebar}
+                className="sidebar"
+                inert={autoHideNav && !navOpen}
+                onFocusCapture={() => setNavOpen(true)}
+                onBlurCapture={(event) => {
+                  if (
+                    !event.currentTarget.contains(event.relatedTarget) &&
+                    !event.currentTarget.matches(":hover")
+                  )
+                    setNavOpen(false);
                 }}
               >
-                <img src="./icon.svg" alt="" />
-                <span>
-                  lanes<span className="brand-dot">.</span>
-                </span>
-              </button>
-              <nav>
-                {nav.map(([id, label, Icon]) => (
+                {playing ? (
                   <button
-                    key={id}
-                    aria-label={label}
-                    className={page === id && !playing ? "active" : ""}
+                    className="nav-pin"
+                    aria-label={
+                      state.settings.playNavPinned
+                        ? "Unpin navigation"
+                        : "Pin navigation"
+                    }
+                    aria-pressed={state.settings.playNavPinned}
                     onClick={() => {
-                      setPlaying(null);
-                      setQueue([]);
-                      changeSettings({ ...state.settings, lastPage: id });
+                      setNavOpen(false);
+                      void changeSettings({
+                        ...stateRef.current.settings,
+                        playNavPinned: !stateRef.current.settings.playNavPinned,
+                      });
                     }}
                   >
-                    <Icon size={20} />
-                    <span>{label}</span>
-                    {page === id && !playing ? (
-                      <span className="nav-dot" />
-                    ) : null}
-                  </button>
-                ))}
-              </nav>
-              <div className="sidebar-bottom">
-                {catalog?.role === "player" && missingCount > 0 ? (
-                  <button className="server-song-notice" onClick={showCatalog}>
-                    <CloudDownload size={17} />
+                    {state.settings.playNavPinned ? (
+                      <PinOff size={17} />
+                    ) : (
+                      <Pin size={17} />
+                    )}
                     <span>
-                      {missingCount} server{" "}
-                      {missingCount === 1 ? "song" : "songs"} available
+                      {state.settings.playNavPinned
+                        ? "Auto-hide"
+                        : "Pin navigation"}
                     </span>
                   </button>
                 ) : null}
-                <div className="local-tag">
-                  <span />{" "}
-                  {state.settings.apiUrl
-                    ? "Server configured"
-                    : "Local workspace"}
-                </div>
                 <button
-                  className="player-profile"
+                  className="brand"
+                  aria-label="LANES library"
                   onClick={() => {
                     setPlaying(null);
-                    setQueue([]);
-                    changeSettings({ ...state.settings, lastPage: "profile" });
+                    changeSettings({ ...state.settings, lastPage: "library" });
                   }}
                 >
-                  <PlayerAvatar
-                    name={state.profile.displayName}
-                    image={state.profile.avatar}
-                    small
-                  />
+                  <img src="./icon.svg" alt="" />
                   <span>
-                    <strong>{state.profile.displayName}</strong>
-                    <small>{state.runs.length} sessions played</small>
+                    lanes<span className="brand-dot">.</span>
                   </span>
-                  <ChevronRight size={15} />
                 </button>
-              </div>
-            </aside>
-            <div className={`workspace ${playing ? "is-playing" : ""}`}>
-              <MidiAccessNotice
-                error={midiError}
-                onOpen={openMidiAccess}
-                onRetry={retryMidi}
-              />
-              {playing ? (
-                <>
-                  <Game
-                    key={playing.id}
-                    track={playing}
+                <nav>
+                  {nav.map(([id, label, Icon]) => (
+                    <button
+                      key={id}
+                      aria-label={label}
+                      className={page === id && !playing ? "active" : ""}
+                      onClick={() => {
+                        setPlaying(null);
+                        setQueue([]);
+                        changeSettings({ ...state.settings, lastPage: id });
+                      }}
+                    >
+                      <Icon size={20} />
+                      <span>{label}</span>
+                      {page === id && !playing ? (
+                        <span className="nav-dot" />
+                      ) : null}
+                    </button>
+                  ))}
+                </nav>
+                <div className="sidebar-bottom">
+                  {catalog?.role === "player" && missingCount > 0 ? (
+                    <button
+                      className="server-song-notice"
+                      onClick={showCatalog}
+                    >
+                      <CloudDownload size={17} />
+                      <span>
+                        {missingCount} server{" "}
+                        {missingCount === 1 ? "song" : "songs"} available
+                      </span>
+                    </button>
+                  ) : null}
+                  <div className="local-tag">
+                    <span />{" "}
+                    {state.settings.apiUrl
+                      ? "Server configured"
+                      : "Local workspace"}
+                  </div>
+                  <button
+                    className="player-profile"
+                    onClick={() => {
+                      setPlaying(null);
+                      setQueue([]);
+                      changeSettings({
+                        ...state.settings,
+                        lastPage: "profile",
+                      });
+                    }}
+                  >
+                    <PlayerAvatar
+                      name={state.profile.displayName}
+                      image={state.profile.avatar}
+                      small
+                    />
+                    <span>
+                      <strong>{state.profile.displayName}</strong>
+                      <small>{state.runs.length} sessions played</small>
+                    </span>
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+              </aside>
+              <div
+                className={`workspace ${playing ? "is-playing" : page === "library" ? "is-library" : ""}`}
+              >
+                <MidiAccessNotice
+                  error={midiError}
+                  onOpen={openMidiAccess}
+                  onRetry={retryMidi}
+                />
+                {playing ? (
+                  <>
+                    <Game
+                      runs={state.runs}
+                      key={playing.id}
+                      track={playing}
+                      settings={state.settings}
+                      profile={state.profile}
+                      onExit={() => setPlaying(null)}
+                      onComplete={complete}
+                      onSync={sync}
+                      nextTitle={queue[0]?.title}
+                      onNext={
+                        queue.length
+                          ? () => {
+                              setPlaying(queue[0]);
+                              setQueue(queue.slice(1));
+                            }
+                          : undefined
+                      }
+                    />
+                  </>
+                ) : page === "library" ? (
+                  <Library
+                    tracks={state.tracks}
                     settings={state.settings}
                     profile={state.profile}
-                    onExit={() => setPlaying(null)}
-                    onComplete={complete}
-                    onSync={sync}
-                    nextTitle={queue[0]?.title}
-                    onNext={
-                      queue.length
-                        ? () => {
-                            setPlaying(queue[0]);
-                            setQueue(queue.slice(1));
-                          }
-                        : undefined
+                    runs={state.runs}
+                    onUpdate={async (id, patch) => {
+                      await mutateLibrary((tracks, stored) => ({
+                        tracks: tracks.map((t) =>
+                          t.id === id ? { ...t, ...patch } : t,
+                        ),
+                        catalog: stored,
+                      }));
+                      notify("Song metadata saved locally.");
+                    }}
+                    onImport={imports}
+                    onUpgrade={upgradeMaps}
+                    busy={busy}
+                    selected={selected}
+                    setSelected={setSelected}
+                    onFavorite={(id) => {
+                      void mutateLibrary((tracks, stored) => ({
+                        tracks: tracks.map((t) =>
+                          t.id === id ? { ...t, favorite: !t.favorite } : t,
+                        ),
+                        catalog: stored,
+                      })).catch((e) => notify(String(e)));
+                    }}
+                    onDifficulty={(difficulty) =>
+                      changeSettings({ ...state.settings, difficulty })
                     }
+                    onSort={(librarySort, librarySortDirection) =>
+                      changeSettings({
+                        ...stateRef.current.settings,
+                        librarySort,
+                        librarySortDirection,
+                      })
+                    }
+                    onPlay={(t) => {
+                      setQueue([]);
+                      setPlaying(t);
+                    }}
                   />
-                </>
-              ) : page === "library" ? (
-                <Library
-                  tracks={state.tracks}
-                  settings={state.settings}
-                  profile={state.profile}
-                  runs={state.runs}
-                  onUpdate={async (id, patch) => {
-                    await mutateLibrary((tracks, stored) => ({
-                      tracks: tracks.map((t) =>
-                        t.id === id ? { ...t, ...patch } : t,
-                      ),
-                      catalog: stored,
-                    }));
-                    notify("Song metadata saved locally.");
-                  }}
-                  onImport={imports}
-                  onUpgrade={upgradeMaps}
-                  busy={busy}
-                  selected={selected}
-                  setSelected={setSelected}
-                  onFavorite={(id) => {
-                    void mutateLibrary((tracks, stored) => ({
-                      tracks: tracks.map((t) =>
-                        t.id === id ? { ...t, favorite: !t.favorite } : t,
-                      ),
-                      catalog: stored,
-                    })).catch((e) => notify(String(e)));
-                  }}
-                  onDifficulty={(difficulty) =>
-                    changeSettings({ ...state.settings, difficulty })
-                  }
-                  onPlay={(t) => {
-                    setQueue([]);
-                    setPlaying(t);
-                  }}
-                />
-              ) : page === "playlists" ? (
-                <Playlists
-                  playlists={state.playlists}
-                  tracks={state.tracks}
-                  onChange={changePlaylists}
-                  onPlay={(tracks) => {
-                    setQueue(tracks.slice(1));
-                    setPlaying(tracks[0]);
-                  }}
-                />
-              ) : page === "settings" ? (
-                <SettingsPage
-                  settings={state.settings}
-                  onChange={changeSettings}
-                  notify={notify}
-                  onExport={exportData}
-                  onImport={importData}
-                  deviceAccessOpen={deviceAccessOpen}
-                  onOpenDeviceAccess={() => setDeviceAccessOpen(true)}
-                />
-              ) : page === "profile" ? (
-                <ProfilePage
-                  profile={state.profile}
-                  settings={state.settings}
-                  runs={state.runs}
-                  onChange={changeProfile}
-                  notify={notify}
-                />
-              ) : (
-                <Leaderboards
-                  settings={state.settings}
-                  tracks={publishedTracks}
-                  catalogError={catalogError}
-                  onRefresh={refreshCatalog}
-                />
-              )}
+                ) : page === "playlists" ? (
+                  <Playlists
+                    difficulty={state.settings.difficulty}
+                    onDifficulty={(difficulty) =>
+                      changeSettings({
+                        ...stateRef.current.settings,
+                        difficulty,
+                      })
+                    }
+                    playlists={state.playlists}
+                    tracks={state.tracks}
+                    onChange={changePlaylists}
+                    onPlay={(tracks) => {
+                      setQueue(tracks.slice(1));
+                      setPlaying(tracks[0]);
+                    }}
+                  />
+                ) : page === "settings" ? (
+                  <SettingsPage
+                    settings={state.settings}
+                    onChange={changeSettings}
+                    notify={notify}
+                    onExport={exportData}
+                    onImport={importData}
+                    deviceAccessOpen={deviceAccessOpen}
+                    onOpenDeviceAccess={() => setDeviceAccessOpen(true)}
+                  />
+                ) : page === "profile" ? (
+                  <ProfilePage
+                    auth={account}
+                    onRefreshAuth={refreshAccount}
+                    profile={state.profile}
+                    settings={state.settings}
+                    runs={state.runs}
+                    onChange={changeProfile}
+                    notify={notify}
+                  />
+                ) : (
+                  <Leaderboards
+                    settings={state.settings}
+                    tracks={publishedTracks}
+                    catalogError={catalogError}
+                    onRefresh={refreshCatalog}
+                  />
+                )}
+              </div>
             </div>
+            <footer className="statusbar">
+              <span>
+                <CheckCircle2 size={13} /> Local library
+              </span>
+              <i />
+              <span>{saveStatus}</span>
+              <span className="status-right">5 lanes. Infinite rhythm.</span>
+            </footer>
+            {message ? (
+              <div role="status" className="toast">
+                <CheckCircle2 size={18} />
+                <span>{message}</span>
+                <button
+                  aria-label="Dismiss notification"
+                  onClick={() => setMessage("")}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            ) : null}
+            {catalogOpen ? (
+              <ServerLibrary
+                snapshot={catalog}
+                tracks={state.tracks}
+                error={
+                  catalogError ||
+                  (!state.settings.apiUrl
+                    ? "Connect a server in Settings and sign in from Profile first."
+                    : "")
+                }
+                loading={catalogLoading}
+                onRefresh={refreshCatalog}
+                onSync={syncCatalog}
+                onClose={() => setCatalogOpen(false)}
+              />
+            ) : null}
           </div>
-          <footer className="statusbar">
-            <span>
-              <CheckCircle2 size={13} /> Local library
-            </span>
-            <i />
-            <span>{saveStatus}</span>
-            <span className="status-right">5 lanes. Infinite rhythm.</span>
-          </footer>
-          {message ? (
-            <div role="status" className="toast">
-              <CheckCircle2 size={18} />
-              <span>{message}</span>
-              <button
-                aria-label="Dismiss notification"
-                onClick={() => setMessage("")}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          ) : null}
-          {catalogOpen ? (
-            <ServerLibrary
-              snapshot={catalog}
-              tracks={state.tracks}
-              error={
-                catalogError ||
-                (!state.settings.apiUrl
-                  ? "Connect a server in Settings and sign in from Profile first."
-                  : "")
-              }
-              loading={catalogLoading}
-              onRefresh={refreshCatalog}
-              onSync={syncCatalog}
-              onClose={() => setCatalogOpen(false)}
-            />
-          ) : null}
-        </div>
-      </ManagerContextSurface>
+        </ManagerContextSurface>
+      </LibraryPlaylistContext.Provider>
     </LibraryManagerContext.Provider>
   );
 }

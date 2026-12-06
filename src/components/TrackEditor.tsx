@@ -5,6 +5,7 @@ import { getAudio } from "../core/storage";
 import { readAudioMetadata } from "../core/metadata";
 import { readImage } from "../core/images";
 import { readLyrics } from "../core/lyrics";
+import { lyricsFromTags } from "../core/embedded-lyrics";
 import { Cover } from "./ui";
 import { ManagerButton } from "./LibraryManager";
 export type TrackPatch = Pick<
@@ -70,6 +71,7 @@ export default function TrackEditor({
         ...d,
         title: tags.title || d.title,
         artist: tags.artist || d.artist,
+        lyrics: d.lyrics ?? lyricsFromTags(tags.embeddedLyrics, track.duration, track.title),
         metadata: {
           ...d.metadata,
           ...Object.fromEntries(

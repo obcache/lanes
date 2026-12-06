@@ -39,7 +39,7 @@
   },
   "foundationPath": "docs/PROJECT_FOUNDATION.md",
   "artifactBoundary": "dist/",
-  "migrationPolicy": "Apply MySQL migrations 001 through 005 explicitly in order on fresh databases; only unapplied versions on existing services. Migration 004 is shared with Library Manager and runs once. Preserve score history; validate production backup/restore separately from SQLite fixtures.",
+  "migrationPolicy": "Apply MySQL migrations 001 through 006 explicitly in order on fresh databases; only unapplied versions on existing services. Migration 004 is shared with Library Manager and runs once; 006 adds remembered accounts. Back up the private auth key with the database. Preserve score history; validate production backup/restore separately from SQLite fixtures.",
   "layout": {
     "docs": [
       "AGENTS.md",
@@ -63,7 +63,8 @@
       "docs/design/art-direction.md",
       "docs/design/verification.md",
       "docs/developer/library-manager.md",
-      "docs/developer/google-oauth.md"
+      "docs/developer/google-oauth.md",
+      "docs/developer/remembered-login.md"
     ],
     "tools": [
       "tools/project-mgmt/commit-release.js",
@@ -311,7 +312,20 @@
       "server/config.google.example.php",
       "server/tests/google.php",
       "tests/google-live.cjs",
-      "tools/build/api-google.cjs"
+      "tools/build/api-google.cjs",
+      "electron/auth.ts",
+      "electron/login-page.ts",
+      "src/shared/auth.ts",
+      "src/core/library-order.ts",
+      "src/core/embedded-lyrics.ts",
+      "src/components/ContextMenu.tsx",
+      "server/src/remember.php",
+      "server/database/migrations/006_remembered_login.sql",
+      "server/database/rollback/006_remembered_login.sql",
+      "tests/auth-session.test.ts",
+      "tests/music-workflow.test.ts",
+      "tests/workspace-workflow.cjs",
+      "tests/auth-desktop.cjs"
     ],
     "commands": [
       "dev",
@@ -341,7 +355,9 @@
       "test:library-integration:desktop",
       "api:google:check",
       "api:dev:google",
-      "test:google:live"
+      "test:google:live",
+      "test:workspace",
+      "test:auth:desktop"
     ],
     "versionTargets": [
       "package.json",

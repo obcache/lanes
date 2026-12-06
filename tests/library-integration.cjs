@@ -73,6 +73,12 @@ const { toneWav } = require("./fixtures/audio.cjs");
     const boardRequests = [];
     await p.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === "/api/auth/session")
+        return route.fulfill({
+          json: {
+            user: { id: "fixture", displayName: "Catalog Player", role },
+          },
+        });
       if (url.pathname === "/api/catalog")
         return route.fulfill({ json: { schemaVersion: 1, entries, role } });
       if (

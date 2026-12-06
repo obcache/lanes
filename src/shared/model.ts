@@ -115,6 +115,22 @@ export const SettingsSchema = z.object({
   scrollSpeed: z.number().min(1).max(6),
   laneLength: z.number().min(0.6).max(3).default(1),
   playNavPinned: z.boolean().default(true),
+  librarySort: z
+    .enum([
+      "title",
+      "artist",
+      "album",
+      "year",
+      "trackNumber",
+      "duration",
+      "bpm",
+      "sampleRate",
+      "bitrate",
+      "score",
+      "favorite",
+    ])
+    .default("title"),
+  librarySortDirection: z.enum(["asc", "desc"]).default("asc"),
   keybinds: z
     .array(
       z
@@ -164,6 +180,8 @@ export const defaults: Settings = {
   scrollSpeed: 3,
   laneLength: 1,
   playNavPinned: true,
+  librarySort: "title",
+  librarySortDirection: "asc",
   keybinds: ["KeyD", "KeyF", "KeyJ", "KeyK", "KeyL"],
   midiNotes: [60, 62, 64, 65, 67],
   midiChannel: "all",
@@ -229,6 +247,14 @@ export const RunSchema = z.object({
   score: z.number().int().min(0),
   accuracy: z.number().min(0).max(100),
   completedAt: z.iso.datetime(),
+  online: z
+    .object({
+      server: z.string().url().max(2000),
+      userId: z.string().min(1).max(80),
+      state: z.enum(["pending", "synced", "blocked"]),
+      message: z.string().max(500).optional(),
+    })
+    .optional(),
 });
 export type Run = z.infer<typeof RunSchema>;
 export const RunsSchema = z.object({
@@ -253,6 +279,7 @@ export const fallbackProfile: Profile = {
   avatar: "",
 };
 export interface DesktopBridge {
+  authStatus: () => Promise<import("./auth").AuthStatus>;
   read: (name: StoreName) => Promise<unknown>;
   write: (name: StoreName, value: unknown) => Promise<void>;
   importAudio: (id: string, bytes: ArrayBuffer) => Promise<void>;

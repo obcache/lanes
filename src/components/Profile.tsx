@@ -12,21 +12,25 @@ import { ProfileSchema } from "../shared/model";
 import { api } from "../core/storage";
 import { readImage } from "../core/images";
 import { Heading, LanePreview, PlayerAvatar } from "./ui";
+import type { AuthStatus } from "../shared/auth";
 export default function Profile({
   profile,
   settings,
   runs,
   onChange,
   notify,
+  auth,
+  onRefreshAuth,
 }: {
   profile: ProfileType;
   settings: Settings;
   runs: Run[];
   onChange: (p: Partial<ProfileType>) => void;
   notify: (s: string) => void;
+  auth: AuthStatus;
+  onRefreshAuth: () => Promise<void>;
 }) {
   const [name, setName] = useState(profile.displayName),
-    [online, setOnline] = useState(false),
     [busy, setBusy] = useState(false),
     backgroundInput = useRef<HTMLInputElement>(null),
     laneInput = useRef<HTMLInputElement>(null),
@@ -49,7 +53,6 @@ export default function Profile({
   }
   async function load() {
     const data = await api(settings.apiUrl, "/profile");
-    setOnline(true);
     window.dispatchEvent(new Event("lanes-auth-changed"));
     if (data.profile) {
       const p = ProfileSchema.parse({ ...data.profile, schemaVersion: 1 });
@@ -70,13 +73,17 @@ export default function Profile({
             onClick={async () => {
               setBusy(true);
               try {
-                if (window.lanes) {
+                if (auth.connected) {
+                  await load();
+                } else if (auth.remembered) {
+                  await onRefreshAuth();
+                } else if (window.lanes) {
                   await api(settings.apiUrl, "/auth/login", "POST");
                   await load();
                 } else {
                   if (!settings.apiUrl)
                     throw Error("Connect a server in Settings first.");
-                  location.assign(`${settings.apiUrl}/auth/start`);
+                  location.assign(`${settings.apiUrl}/auth/start?remember=1`);
                 }
               } catch (e) {
                 notify(String(e));
@@ -85,7 +92,14 @@ export default function Profile({
               }
             }}
           >
-            <LogIn size={17} /> {busy ? "Connecting…" : "Sign in with SSO"}
+            <LogIn size={17} />{" "}
+            {busy
+              ? "Connecting…"
+              : auth.connected
+                ? "Account connected"
+                : auth.remembered && auth.user
+                  ? `Continue as ${auth.user.displayName}`
+                  : "Sign in with SSO"}
           </button>
         }
       />
@@ -94,8 +108,8 @@ export default function Profile({
         <div>
           <h2>{profile.displayName}</h2>
           <p>
-            {online
-              ? "Organization account connected"
+            {auth.connected
+              ? `Connected as ${auth.user?.displayName || "organization account"}`
               : "Playing locally · connect to sync your profile"}
           </p>
         </div>
@@ -127,6 +141,11 @@ export default function Profile({
           />
         </div>
       </section>
+      {auth.message ? (
+        <p className="account-status" role="status">
+          {auth.message}
+        </p>
+      ) : null}
       <form
         className="settings-section inline-form"
         onSubmit={(e) => {
@@ -320,7 +339,6 @@ export default function Profile({
               setBusy(true);
               try {
                 await api(settings.apiUrl, "/profile", "PUT", profile);
-                setOnline(true);
                 notify("Profile and artwork uploaded.");
               } catch (e) {
                 notify(String(e));
@@ -342,7 +360,7 @@ export default function Profile({
             onClick={async () => {
               try {
                 await api(settings.apiUrl, "/auth/logout", "POST");
-                setOnline(false);
+                await onRefreshAuth();
                 window.dispatchEvent(new Event("lanes-auth-changed"));
                 notify("Signed out.");
               } catch (e) {
